@@ -567,11 +567,15 @@ export default function ProductDetailPage({
                   <>
                     <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
                       <div className="text-[10px] text-emerald-700">規格樣式加分</div>
-                      <div className="text-base font-extrabold text-emerald-700">+{authComp.total_bonus ?? 0}</div>
+                      <div className="text-base font-extrabold text-emerald-700">
+                        +{authComp.total_bonus_points ?? authComp.total_bonus ?? 0}
+                      </div>
                     </div>
                     <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-center">
                       <div className="text-[10px] text-rose-700">異常結構扣分</div>
-                      <div className="text-base font-extrabold text-rose-700">-{authComp.total_penalty ?? 0}</div>
+                      <div className="text-base font-extrabold text-rose-700">
+                        -{authComp.total_penalty_points ?? authComp.total_penalty ?? 0}
+                      </div>
                     </div>
                   </>
                 )}
