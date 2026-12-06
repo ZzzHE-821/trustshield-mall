@@ -47,16 +47,16 @@ import SellerCenter from './components/SellerCenter.jsx';
 import AdminCenter from './components/AdminCenter.jsx';
 import SellerReviewsModal from './components/SellerReviewsModal.jsx';
 
-const STORAGE_KEY = 'trustshield_mall_state_v13';
+const STORAGE_KEY = 'trustshield_mall_state_v14';
 
 const SEARCH_URL_REGEX = /(\/search\?|googlesearch\.php|bing\.com\/search|google\.com\/search)/i;
-const NON_REVIEW_TITLE_REGEX = /\[(購機|問題|情報|新聞|販售|徵求|交易|公告|問卦|爆卦|請益|挑選|閒聊)\]/;
+const NON_REVIEW_TITLE_REGEX = /\[(購機|問題|情報|新聞|販售|徵求|交易|公告|問卦|爆卦|請益|挑選|閒聊|求救|發問|徵|買賣)\]/;
 
 function isValidPersistedOpinion(o) {
   if (!o || typeof o !== 'object') return false;
   if (o.platform === '站內評論') return true;
   return (
-    o.crawlerSchemaVersion === 3 &&
+    o.crawlerSchemaVersion === 4 &&
     Boolean(o.isLiveCrawled) &&
     Boolean(o.hasVerifiedContent) &&
     Boolean(o.isProductReview) &&
@@ -664,7 +664,7 @@ export default function App() {
         evaluatedAspects: Array.isArray(r.evaluated_aspects) ? r.evaluated_aspects : [],
         relevanceReason: r.relevance_reason || '',
         isProductReview: Boolean(r.is_product_review ?? true),
-        crawlerSchemaVersion: Number(r.crawler_schema_version || 3),
+        crawlerSchemaVersion: Number(r.crawler_schema_version || 4),
         hasVerifiedContent: Boolean(r.has_verified_content),
         isVerbatimScraped: Boolean(r.is_verbatim_scraped ?? true),
         isSeedDemo: false,

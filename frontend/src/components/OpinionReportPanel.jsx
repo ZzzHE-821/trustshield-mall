@@ -84,10 +84,10 @@ export default function OpinionReportPanel({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <div>
           <h3 className="text-base font-bold text-slate-900">
-            三段式輿情分析報告（佔總評分結構 10%・站內買家評論 ＋ 後台實抓 PTT / Dcard / Threads / 新聞）
+            三段式輿情分析報告（佔總評分結構 10%・站內買家評論 權重 ×1.0 ＋ 後台實抓 PTT/論壇 權重 ×0.2）
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            站內評論 {siteCount} 則・後台爬蟲實抓站外文章 {externalCount} 則・有效採納 {report.acceptedTotal} 則・已隔離雜訊 {report.rejectedTotal} 則・本項目輿情扣分：
+            站內評論 {siteCount} 則（權重 ×1.0 主評分）・後台實抓站外文章 {externalCount} 則（權重 ×0.2・上限扣 2 分）・有效採納 {report.acceptedTotal} 則・本項目輿情扣分：
             <span className="font-bold text-rose-600 ml-1">-{report.deduction} / 10 分</span>
             {externalCount === 0 && (
               <span className="ml-2 text-sky-700 font-medium">
@@ -126,21 +126,36 @@ export default function OpinionReportPanel({
             </span>
           </div>
 
+          <div className="bg-white p-2.5 rounded-lg border border-indigo-200 text-slate-700 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>來源權重分級：</strong>
+              站內已購買評論（{report.formulaBreakdown.siteAccepted ?? siteCount} 則・權重{' '}
+              <span className="font-mono font-bold text-emerald-700">×1.0</span> → 扣{' '}
+              <span className="font-mono font-bold">{report.formulaBreakdown.siteDeduction ?? 0}</span> 分）
+            </span>
+            <span>
+              外部 PTT／論壇（{report.formulaBreakdown.externalAccepted ?? externalCount} 則・權重{' '}
+              <span className="font-mono font-bold text-sky-700">×0.2</span>・上限扣{' '}
+              <span className="font-mono font-bold">2</span> 分 → 實扣{' '}
+              <span className="font-mono font-bold">{report.formulaBreakdown.externalDeduction ?? 0}</span> 分）
+            </span>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div className="bg-white p-3 rounded-lg border border-slate-200">
-              <div className="text-slate-500">輕度有效負評 (權重 ×0.6)</div>
+              <div className="text-slate-500">輕度有效負評 (基礎權重 ×0.6 ×來源)</div>
               <div className="font-mono font-bold text-amber-600 text-sm mt-0.5">
-                {report.formulaBreakdown.mildCount} 則 × 0.6 = {report.formulaBreakdown.mildContrib}
+                {report.formulaBreakdown.mildCount} 則 → 加權 {report.formulaBreakdown.mildContrib}
               </div>
             </div>
             <div className="bg-white p-3 rounded-lg border border-slate-200">
-              <div className="text-slate-500">重度有效負評 (權重 ×1.4)</div>
+              <div className="text-slate-500">重度有效負評 (基礎權重 ×1.4 ×來源)</div>
               <div className="font-mono font-bold text-rose-600 text-sm mt-0.5">
-                {report.formulaBreakdown.severeCount} 則 × 1.4 = {report.formulaBreakdown.severeContrib}
+                {report.formulaBreakdown.severeCount} 則 → 加權 {report.formulaBreakdown.severeContrib}
               </div>
             </div>
             <div className="bg-white p-3 rounded-lg border border-slate-200">
-              <div className="text-slate-500">最終公式：加權負評率 × 12</div>
+              <div className="text-slate-500">加權公式（外部降權 ×0.2・上限 2 分）</div>
               <div className="font-mono font-bold text-slate-900 text-sm mt-0.5">
                 {report.formulaBreakdown.weightedNegRatePct}% → 實扣 {report.deduction} 分 (上限 10)
               </div>
@@ -328,6 +343,15 @@ export default function OpinionReportPanel({
                     >
                       {item.accepted ? (item.score > 0 ? `+${item.score}` : item.score) : '0 (排除)'}
                     </span>
+                    {item.accepted && (
+                      <div
+                        className={`text-[10px] font-sans font-medium mt-0.5 ${
+                          item.platform === '站內評論' ? 'text-emerald-700' : 'text-slate-400'
+                        }`}
+                      >
+                        {item.platform === '站內評論' ? '權重 ×1.0' : '權重 ×0.2'}
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-2.5">
                     {item.accepted ? (

@@ -143,8 +143,47 @@ def _extract_core_tokens(keyword: str):
 NON_REVIEW_TITLE_TAGS = (
     '[購機]', '[問題]', '[情報]', '[新聞]', '[販售]', '[徵求]', '[交易]', '[公告]',
     '[問卦]', '[爆卦]', '[請益]', '[挑選]', '[協尋]', '[轉錄]', '[閒聊]', '[Live]', '[發錢]',
+    '[求救]', '[發問]', '[徵]', '[買賣]',
 )
 REVIEW_TITLE_TAGS = ('[心得]', '[開箱]', '[實測]', '[評測]', '[使用]', '[反推]', '[抱怨]', '[分享]')
+
+ACCESSORY_TITLE_RE = re.compile(
+    r'(保護殼|手機殼|防摔殼|磁吸殼|透明殼|背殼|軍功殼|軍規殼|外殼|皮套|保護套'
+    r'|保護貼|螢幕貼|玻璃貼|鏡頭貼|包膜|貼膜|支架|手機架|掛繩|背帶|錶帶'
+    r'|casetify|rhinoshield|犀牛盾|惡魔盾|devilcase|uag|spigen|imos|hoda|torras'
+    r'|pitaka|jtlegend|skinarma|魚骨牌|catalyst|otterbox|moshi|alto|bitplay)',
+    re.IGNORECASE,
+)
+ACCESSORY_PUSH_RE = re.compile(
+    r'(保護殼|手機殼|防摔殼|磁吸殼|透明殼|背殼|套殼|這家的殼|的殼|外殼|皮套|保護套'
+    r'|保護貼|螢幕貼|玻璃貼|鏡頭貼|支架|手機架|掛繩|casetify|rhinoshield|犀牛盾'
+    r'|惡魔盾|devilcase|uag|spigen|imos|hoda|torras|pitaka|jtlegend|skinarma|魚骨牌)',
+    re.IGNORECASE,
+)
+FOOTWEAR_OTHER_RE = re.compile(r'(軍靴|鞋子|靴子|球鞋|雨鞋|包包|褲子)')
+JACKET_FOCUS_RE = re.compile(r'(外套|風衣|衣服|雨衣|拉鍊|版型|防風|保暖)')
+MUG_FOCUS_RE = re.compile(r'(馬克杯|杯子|杯款|保溫杯|咖啡杯|陶瓷|釉|把手|杯口|裝水|裝咖啡)')
+MUG_NOISE_RE = re.compile(r'(美食|冷藏|好吃|掃貨商|狗狗|週邊)')
+IPHONE_MAC_GMS_NOISE_RE = re.compile(r'(中國\s*app|gms|一定要\s*mac|只有\s*mac|區網才能溝通)', re.IGNORECASE)
+
+
+def _is_accessory_keyword(keyword: str) -> bool:
+    return bool(ACCESSORY_TITLE_RE.search(keyword or ''))
+
+
+def _is_off_subject_for_keyword(text: str, keyword: str) -> bool:
+    """Reject pushes/sentences about wrong item categories (phone cases, boots, food haul, Mac sync)."""
+    kw = (keyword or '').lower()
+    t = text or ''
+    if not _is_accessory_keyword(keyword) and ACCESSORY_PUSH_RE.search(t):
+        return True
+    if '外套' in kw and FOOTWEAR_OTHER_RE.search(t) and not JACKET_FOCUS_RE.search(t):
+        return True
+    if '馬克杯' in kw and (MUG_NOISE_RE.search(t) or not MUG_FOCUS_RE.search(t)):
+        return True
+    if 'iphone' in kw and 'mac' not in kw and IPHONE_MAC_GMS_NOISE_RE.search(t):
+        return True
+    return False
 
 BUYING_ADVICE_TITLE_RE = re.compile(
     r'(預算|換機建議|選哪|哪台好|求推薦|怎麼選|該買|要買哪|等\s*1[78]|再等等|降價|特價|優惠碼|折價|出清|二手價|徵收|收購|如何選|請教|有沒有改|如何設定|怎麼用)'
@@ -307,7 +346,9 @@ def evaluate_product_review_relevance(
 
     if comment_type == 'article_body':
         if any(tag in title for tag in NON_REVIEW_TITLE_TAGS):
-            return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '非商品實測分類標題（購機/問題/情報）'}
+            return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '非商品實測分類標題（購機/問題/情報/求救）'}
+        if not _is_accessory_keyword(keyword) and ACCESSORY_TITLE_RE.search(title):
+            return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '周邊保護殼／支架／貼膜討論，非商品本體評價'}
         has_review_tag = any(tag in title for tag in REVIEW_TITLE_TAGS)
         if BUYING_ADVICE_TITLE_RE.search(title) and not has_review_tag:
             return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '購機詢問／比較／降價情報標題'}
@@ -322,6 +363,9 @@ def evaluate_product_review_relevance(
 
         if _SPEC_SHEET_RE.search(body) and exp_hits < 2:
             return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '包裝規格與法規複製貼上（非實際用後評價）'}
+
+        if '馬克杯' in (keyword or '') and MUG_NOISE_RE.search(body) and not (MUG_FOCUS_RE.search(body) and exp_hits >= 2):
+            return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '主題偏離馬克杯本體評價'}
 
         is_review = (
             len(matched_aspects) >= 1
@@ -344,6 +388,9 @@ def evaluate_product_review_relevance(
     clean_len = len(re.sub(r'\s+', '', no_url))
     if clean_len < 10:
         return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '推文過短或僅貼網址，非具體商品評價'}
+
+    if _is_off_subject_for_keyword(no_url, keyword):
+        return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '留言討論周邊殼／支架或其他品項，非目標商品本體評價'}
 
     if QUESTION_ONLY_RE.search(no_url):
         return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '提問／詢問推文，非商品實測評價'}
@@ -406,6 +453,8 @@ def summarize_product_review(
         if QUESTION_ONLY_RE.search(sent):
             continue
         if INSURANCE_CHATTER_RE.search(sent) and not HARDWARE_DEFECT_ESCAPE_RE.search(sent):
+            continue
+        if keyword and _is_off_subject_for_keyword(sent, keyword):
             continue
         if keyword and OTHER_MODEL_RE.search(sent) and not _mentions_target_token(sent, keyword):
             continue
@@ -538,7 +587,11 @@ def _extract_ptt_verbatim(
 
     pushes = art_soup.select('div.push')
     has_rev_title = any(tag in exact_title for tag in REVIEW_TITLE_TAGS)
-    if any(tag in exact_title for tag in NON_REVIEW_TITLE_TAGS) or (BUYING_ADVICE_TITLE_RE.search(exact_title) and not has_rev_title):
+    if (
+        any(tag in exact_title for tag in NON_REVIEW_TITLE_TAGS)
+        or (BUYING_ADVICE_TITLE_RE.search(exact_title) and not has_rev_title)
+        or (not _is_accessory_keyword(keyword) and ACCESSORY_TITLE_RE.search(exact_title))
+    ):
         if stats_out is not None:
             stats_out['filtered_irrelevant'] = stats_out.get('filtered_irrelevant', 0) + 1 + min(len(pushes), 40)
         return []
@@ -556,7 +609,7 @@ def _extract_ptt_verbatim(
             max_chars=140,
             keyword=keyword,
         )
-        if main_summary and _has_evaluative_sentiment(main_summary):
+        if main_summary and _has_evaluative_sentiment(main_summary) and not _is_off_subject_for_keyword(main_summary, keyword):
             records.append({
                 'platform': 'PTT',
                 'url': art_url,
@@ -572,7 +625,7 @@ def _extract_ptt_verbatim(
                 'evaluated_aspects': rel_main['aspects'],
                 'relevance_reason': rel_main['reason'],
                 'is_product_review': True,
-                'crawler_schema_version': 3,
+                'crawler_schema_version': 4,
                 'has_verified_content': True,
                 'is_verbatim_scraped': True,
                 'rating': None,
@@ -633,7 +686,7 @@ def _extract_ptt_verbatim(
                 'evaluated_aspects': rel_push['aspects'],
                 'relevance_reason': rel_push['reason'],
                 'is_product_review': True,
-                'crawler_schema_version': 3,
+                'crawler_schema_version': 4,
                 'has_verified_content': True,
                 'is_verbatim_scraped': True,
                 'rating': None,
@@ -677,6 +730,10 @@ def _extract_mobile01_verbatim(
     soup = BeautifulSoup(html_text, 'html.parser')
     title_el = soup.select_one('h1') or soup.find('title')
     exact_title = title_el.get_text(' ', strip=True) if title_el else fallback_title
+    if not _is_accessory_keyword(keyword) and ACCESSORY_TITLE_RE.search(exact_title):
+        if stats_out is not None:
+            stats_out['filtered_irrelevant'] = stats_out.get('filtered_irrelevant', 0) + 1
+        return []
 
     rel_main = evaluate_product_review_relevance(
         verified_body, keyword, source_title=exact_title, comment_type='article_body'
@@ -725,7 +782,7 @@ def _extract_mobile01_verbatim(
                         'evaluated_aspects': rel_main['aspects'],
                         'relevance_reason': rel_main['reason'],
                         'is_product_review': True,
-                        'crawler_schema_version': 3,
+                        'crawler_schema_version': 4,
                         'has_verified_content': True,
                         'is_verbatim_scraped': True,
                         'rating': None,
@@ -762,7 +819,7 @@ def _extract_mobile01_verbatim(
                         'evaluated_aspects': rel_rep['aspects'],
                         'relevance_reason': rel_rep['reason'],
                         'is_product_review': True,
-                        'crawler_schema_version': 3,
+                        'crawler_schema_version': 4,
                         'has_verified_content': True,
                         'is_verbatim_scraped': True,
                         'rating': None,
@@ -786,7 +843,7 @@ def _extract_mobile01_verbatim(
             'evaluated_aspects': rel_main['aspects'],
             'relevance_reason': rel_main['reason'],
             'is_product_review': True,
-            'crawler_schema_version': 3,
+            'crawler_schema_version': 4,
             'has_verified_content': True,
             'is_verbatim_scraped': True,
             'rating': None,
@@ -850,6 +907,7 @@ def fetch_ptt_posts(
                     any(tag in title for tag in NON_REVIEW_TITLE_TAGS)
                     or (BUYING_ADVICE_TITLE_RE.search(title) and not has_rev_tag)
                     or (title.startswith('Re:') and not has_rev_tag)
+                    or (not _is_accessory_keyword(keyword) and ACCESSORY_TITLE_RE.search(title))
                 ):
                     skipped += 1
                     continue
@@ -965,7 +1023,7 @@ def fetch_bing_rss_forum_posts(keyword: str, site_domain: str, platform_name: st
                 'evaluated_aspects': rel['aspects'],
                 'relevance_reason': rel['reason'],
                 'is_product_review': True,
-                'crawler_schema_version': 3,
+                'crawler_schema_version': 4,
                 'has_verified_content': True,
                 'is_verbatim_scraped': True,
                 'rating': None,
@@ -1034,7 +1092,7 @@ def fetch_dcard_posts(keyword: str, limit: int = 6, stats_out: dict | None = Non
                                 'evaluated_aspects': rel_main['aspects'],
                                 'relevance_reason': rel_main['reason'],
                                 'is_product_review': True,
-                                'crawler_schema_version': 3,
+                                'crawler_schema_version': 4,
                                 'has_verified_content': True,
                                 'is_verbatim_scraped': True,
                                 'rating': None,
@@ -1075,7 +1133,7 @@ def fetch_dcard_posts(keyword: str, limit: int = 6, stats_out: dict | None = Non
                                             'evaluated_aspects': rel_c['aspects'],
                                             'relevance_reason': rel_c['reason'],
                                             'is_product_review': True,
-                                            'crawler_schema_version': 3,
+                                            'crawler_schema_version': 4,
                                             'has_verified_content': True,
                                             'is_verbatim_scraped': True,
                                             'rating': None,
@@ -1153,7 +1211,7 @@ def fetch_google_news_rss(keyword: str, limit: int = 6, stats_out: dict | None =
                 'evaluated_aspects': rel['aspects'],
                 'relevance_reason': rel['reason'],
                 'is_product_review': True,
-                'crawler_schema_version': 3,
+                'crawler_schema_version': 4,
                 'has_verified_content': True,
                 'is_verbatim_scraped': True,
                 'rating': None,
@@ -1333,12 +1391,20 @@ def classify_opinion_local(text: str, rating=None, is_product_review: bool = Fal
     return {'accepted': False, 'polarity': 'rejected', 'score': 0.0, 'reject_reason': '內容未提及商品本身品質、功能或實際使用體驗（與商品無關，不計分）', 'keywords': [], 'mismatch_warning': False}
 
 
+SITE_OPINION_WEIGHT = 1.0
+EXTERNAL_OPINION_WEIGHT = 0.2
+EXTERNAL_DEDUCTION_CAP = 2
+
+
 def analyze_opinion_batch(items):
-    """Aggregate raw items into deduction (-1..-10), word cloud, pie distribution, and raw table."""
+    """Aggregate raw items into deduction (-1..-10) with 1.0x site vs 0.2x external weight (capped at -2)."""
     analyzed = []
     kw_counter = Counter()
     kw_polarity = {}
     counts = {'positive_strong': 0, 'positive_mild': 0, 'negative_mild': 0, 'negative_severe': 0}
+    weighted_total = 0.0
+    site_neg_contrib = 0.0
+    ext_neg_contrib = 0.0
 
     for item in items:
         res = (
@@ -1361,19 +1427,34 @@ def analyze_opinion_batch(items):
         analyzed.append(row)
         if row['accepted']:
             pol = row['polarity']
+            is_site = item.get('platform') == '站內評論'
+            weight = SITE_OPINION_WEIGHT if is_site else EXTERNAL_OPINION_WEIGHT
+            weighted_total += weight
             if pol in counts:
                 counts[pol] += 1
+            if pol == 'negative_mild':
+                contrib = 0.6 * weight
+                if is_site:
+                    site_neg_contrib += contrib
+                else:
+                    ext_neg_contrib += contrib
+            elif pol == 'negative_severe':
+                contrib = 1.4 * weight
+                if is_site:
+                    site_neg_contrib += contrib
+                else:
+                    ext_neg_contrib += contrib
             for kw in kws:
                 kw_counter[kw] += 1
                 kw_polarity[kw] = 'negative' if pol.startswith('negative') else 'positive'
 
     accepted_total = sum(counts.values())
-    if accepted_total < 3:
+    if accepted_total < 3 or weighted_total <= 0:
         deduction = 0
     else:
-        weighted_neg = counts['negative_mild'] * 0.6 + counts['negative_severe'] * 1.4
-        neg_rate = weighted_neg / max(1, accepted_total)
-        deduction = min(10, max(0, round(neg_rate * 12))) if weighted_neg > 0 else 0
+        site_ded = max(1, round((site_neg_contrib / weighted_total) * 12)) if site_neg_contrib > 0 else 0
+        ext_ded = min(EXTERNAL_DEDUCTION_CAP, round((ext_neg_contrib / weighted_total) * 12)) if ext_neg_contrib > 0 else 0
+        deduction = min(10, site_ded + ext_ded)
 
     word_cloud = [
         {'text': k, 'value': v, 'polarity': kw_polarity.get(k, 'positive')}
@@ -1385,6 +1466,11 @@ def analyze_opinion_batch(items):
         'accepted_count': accepted_total,
         'rejected_count': len(analyzed) - accepted_total,
         'deduction': deduction,
+        'source_weights': {
+            'site': SITE_OPINION_WEIGHT,
+            'external': EXTERNAL_OPINION_WEIGHT,
+            'external_deduction_cap': EXTERNAL_DEDUCTION_CAP,
+        },
         'distribution': counts,
         'word_cloud': word_cloud,
         'raw_records': analyzed,

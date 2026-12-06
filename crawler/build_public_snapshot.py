@@ -76,7 +76,7 @@ def main():
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     payload = {
         'generated_at': datetime.now(timezone.utc).isoformat(),
-        'schema_version': 3,
+        'schema_version': 4,
         'by_keyword': by_keyword,
         'all_records': all_records,
     }

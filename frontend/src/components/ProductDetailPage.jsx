@@ -54,7 +54,7 @@ export default function ProductDetailPage({
   const hasValidExternal = (product.opinions || []).some(
     (o) =>
       o.platform !== '站內評論' &&
-      o.crawlerSchemaVersion === 3 &&
+      o.crawlerSchemaVersion === 4 &&
       Boolean(o.isProductReview) &&
       typeof o.url === 'string' &&
       /^https?:\/\//i.test(o.url)

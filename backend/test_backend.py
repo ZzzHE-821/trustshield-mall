@@ -243,6 +243,8 @@ def main():
         '<span class="push-content">: 電池都換不到，尤其台灣人習慣就是保險買了沒用到很虧</span><span class="push-ipdatetime">12/06 12:18</span></div>'
         '<div class="push"><span class="push-tag">推 </span><span class="push-userid">chatter4</span>'
         '<span class="push-content">: 同25edge使用者推 手感真的好 但這次17pm去試用感</span><span class="push-ipdatetime">12/06 12:19</span></div>'
+        '<div class="push"><span class="push-tag">→ </span><span class="push-userid">chatter_case</span>'
+        '<span class="push-content">: 會啊，套殼剛剛好，磁吸殼還不會卡鏡頭</span><span class="push-ipdatetime">12/06 12:19</span></div>'
         '<div class="push"><span class="push-tag">噓 </span><span class="push-userid">buyerB</span>'
         '<span class="push-content">: 充電線沒有附豆腐頭要另外買</span><span class="push-ipdatetime">12/06 12:20</span></div>'
         '<div class="push"><span class="push-tag">推 </span><span class="push-userid">buyerC</span>'
@@ -258,11 +260,11 @@ def main():
         stats_out=stats_box,
     )
     assert len(ptt_recs) == 4, ptt_recs
-    assert stats_box['filtered_irrelevant'] == 4, stats_box
+    assert stats_box['filtered_irrelevant'] == 5, stats_box
     assert ptt_recs[0]['comment_type'] == 'article_body' and ptt_recs[0]['floor'] == '主文'
-    assert ptt_recs[0]['crawler_schema_version'] == 3
+    assert ptt_recs[0]['crawler_schema_version'] == 4
     assert ptt_recs[0]['is_product_review'] is True and len(ptt_recs[0]['evaluated_aspects']) >= 1
-    assert ptt_recs[1]['crawler_schema_version'] == 3
+    assert ptt_recs[1]['crawler_schema_version'] == 4
     assert ptt_recs[0]['review_summary'] == ptt_recs[0]['raw_text']
     assert ptt_recs[0]['source_title'] == '[心得] iPhone 15 實測'
     assert '第一段：昨天剛拿到 iPhone 15 公司貨' in ptt_recs[0]['raw_text']
@@ -274,6 +276,51 @@ def main():
     assert ptt_recs[2]['push_tag'] == '噓' and ptt_recs[2]['raw_text'] == '充電線沒有附豆腐頭要另外買'
     assert opinion_crawler.classify_opinion_local(ptt_recs[2]['raw_text'], is_product_review=True)['score'] < 0
     assert ptt_recs[3]['author'] == 'buyerC' and '電池續航' in ptt_recs[3]['raw_text']
+
+    # Reject Casetify phone-case & [求救] tech-support threads when searching for phone itself
+    case_ptt_html = (
+        '<html><head><title>[心得] Casetify 接近一年 iphone 15 pro反推 - 看板 iOS</title></head><body>'
+        '<div id="main-content">'
+        '<div class="article-metaline"><span class="article-meta-tag">標題</span><span class="article-meta-value">[心得] Casetify 接近一年 iphone 15 pro反推</span></div>'
+        '去年買給 iPhone 15 Pro 用的手機殼不到半年邊框就變形掉漆，真的很爛。\n'
+        '<div class="push"><span class="push-tag">噓 </span><span class="push-userid">u_case</span>'
+        '<span class="push-content">: 這家的殼喔 從以前就很多災情</span><span class="push-ipdatetime">12/06 12:31</span></div>'
+        '</div></body></html>'
+    )
+    assert opinion_crawler._extract_ptt_verbatim(
+        case_ptt_html,
+        'https://www.ptt.cc/bbs/iOS/M.1730000088.A.888.html',
+        'iPhone 15',
+        board='iOS',
+    ) == []
+
+    help_ptt_html = (
+        '<html><head><title>[求救] iPhone 15 Pro Max備份170G照片超級慢 - 看板 iOS</title></head><body>'
+        '<div id="main-content">'
+        '<div class="article-metaline"><span class="article-meta-tag">標題</span><span class="article-meta-value">[求救] iPhone 15 Pro Max備份170G照片超級慢</span></div>'
+        '想把 iPhone 15 照片備份出來，結果超慢跑了好幾分鐘請問怎麼辦？\n'
+        '</div></body></html>'
+    )
+    assert opinion_crawler._extract_ptt_verbatim(
+        help_ptt_html,
+        'https://www.ptt.cc/bbs/iOS/M.1730000077.A.777.html',
+        'iPhone 15',
+        board='iOS',
+    ) == []
+
+    # Verify external 0.2x weighting + <= 2 cap vs 1.0x on-site buyer weighting
+    w_ext_rep = opinion_crawler.analyze_opinion_batch(
+        [{'platform': '站內評論', 'url': f'#s{i}', 'raw_text': '商品品質優質且與圖片相符', 'rating': 5} for i in range(8)]
+        + [{'platform': 'PTT', 'url': f'https://www.ptt.cc/bbs/MobileComm/M.{i}.A.1.html', 'raw_text': '電池過熱災情嚴重', 'rating': None, 'is_product_review': True} for i in range(4)]
+    )
+    assert w_ext_rep['deduction'] <= 2, w_ext_rep
+    assert w_ext_rep['source_weights']['external'] == 0.2 and w_ext_rep['source_weights']['external_deduction_cap'] == 2
+
+    w_site_rep = opinion_crawler.analyze_opinion_batch(
+        [{'platform': '站內評論', 'url': f'#sp{i}', 'raw_text': '商品品質優質且與圖片相符', 'rating': 5} for i in range(4)]
+        + [{'platform': '站內評論', 'url': f'#sn{i}', 'raw_text': '電池過熱災情嚴重故障', 'rating': 1} for i in range(4)]
+    )
+    assert w_site_rep['deduction'] >= 6, w_site_rep
 
     # Reject buying-advice Q&A thread (not genuine product evaluation)
     qa_ptt_html = (

@@ -317,7 +317,11 @@ export async function classifyNewBuyerReview(text, rating, context = {}) {
 }
 
 const SEARCH_URL_REGEX = /(\/search\?|googlesearch\.php|bing\.com\/search|google\.com\/search)/i;
-const NON_REVIEW_TITLE_REGEX = /\[(購機|問題|情報|新聞|販售|徵求|交易|公告|問卦|爆卦|請益|挑選|閒聊)\]/;
+const NON_REVIEW_TITLE_REGEX = /\[(購機|問題|情報|新聞|販售|徵求|交易|公告|問卦|爆卦|請益|挑選|閒聊|求救|發問|徵|買賣)\]/;
+
+export const SITE_OPINION_WEIGHT = 1.0;
+export const EXTERNAL_OPINION_WEIGHT = 0.2;
+export const EXTERNAL_DEDUCTION_CAP = 2;
 
 /**
  * Shared guard ensuring legacy search-page or unfiltered external chatter rows
@@ -326,7 +330,7 @@ const NON_REVIEW_TITLE_REGEX = /\[(購機|問題|情報|新聞|販售|徵求|交
 export function isCleanExternalOpinion(o) {
   if (!o || o.platform === '站內評論') return false;
   return (
-    o.crawlerSchemaVersion === 3 &&
+    o.crawlerSchemaVersion === 4 &&
     Boolean(o.isProductReview) &&
     Array.isArray(o.evaluatedAspects) &&
     o.evaluatedAspects.length > 0 &&
@@ -340,6 +344,7 @@ export function isCleanExternalOpinion(o) {
 /**
  * Aggregate a product's site + PTT/Dcard/Threads opinion records into:
  * - deduction (0..10), blockedSavings, formulaBreakdown
+ *   (on-site buyer reviews carry 1.0x weight; external forum posts carry 0.2x weight and <= 2 pts cap)
  * - Word Cloud compact terms
  * - Pie Chart distribution
  * - Full raw data rows
@@ -359,6 +364,13 @@ export function buildProductOpinionReport(opinions = []) {
   const kwPol = new Map();
   const rejectedRecords = [];
   let ghostbannedCount = 0;
+  let siteAccepted = 0;
+  let externalAccepted = 0;
+  let weightedTotal = 0;
+  let siteNegContrib = 0;
+  let extNegContrib = 0;
+  let mildContrib = 0;
+  let severeContrib = 0;
 
   for (const item of cleanedOpinions) {
     if (item.ghostbanned) {
@@ -366,9 +378,27 @@ export function buildProductOpinionReport(opinions = []) {
       continue;
     }
     if (item.accepted) {
+      const isSite = item.platform === '站內評論';
+      const w = isSite ? SITE_OPINION_WEIGHT : EXTERNAL_OPINION_WEIGHT;
+      weightedTotal += w;
+      if (isSite) siteAccepted += 1;
+      else externalAccepted += 1;
+
       if (counts[item.polarity] !== undefined) {
         counts[item.polarity] += 1;
       }
+      if (item.polarity === 'negative_mild') {
+        const contrib = 0.6 * w;
+        mildContrib += contrib;
+        if (isSite) siteNegContrib += contrib;
+        else extNegContrib += contrib;
+      } else if (item.polarity === 'negative_severe') {
+        const contrib = 1.4 * w;
+        severeContrib += contrib;
+        if (isSite) siteNegContrib += contrib;
+        else extNegContrib += contrib;
+      }
+
       for (const kw of item.keywords || []) {
         const cleanKw = String(kw).trim().slice(0, 6);
         if (!cleanKw) continue;
@@ -389,22 +419,26 @@ export function buildProductOpinionReport(opinions = []) {
     counts.negative_mild +
     counts.negative_severe;
 
-  const mildContrib = counts.negative_mild * 0.6;
-  const severeContrib = counts.negative_severe * 1.4;
   const weightedNeg = mildContrib + severeContrib;
   const newProductShieldActive = acceptedTotal < 3;
 
+  let siteDedRaw = 0;
+  let extDedRaw = 0;
   let deduction = 0;
-  if (!newProductShieldActive && weightedNeg > 0) {
-    const negRate = weightedNeg / acceptedTotal;
-    deduction = Math.min(10, Math.max(1, Math.round(negRate * 12)));
+  if (!newProductShieldActive && weightedTotal > 0 && weightedNeg > 0) {
+    siteDedRaw = siteNegContrib > 0 ? Math.max(1, Math.round((siteNegContrib / weightedTotal) * 12)) : 0;
+    extDedRaw =
+      extNegContrib > 0
+        ? Math.min(EXTERNAL_DEDUCTION_CAP, Math.round((extNegContrib / weightedTotal) * 12))
+        : 0;
+    deduction = Math.min(10, siteDedRaw + extDedRaw);
   }
 
   // Estimate how many points were saved by isolating shill/profanity/logistics noise
-  const hypotheticalTotal = acceptedTotal + rejectedRecords.length;
+  const hypotheticalTotal = weightedTotal + rejectedRecords.length;
   const hypotheticalNeg = weightedNeg + rejectedRecords.length * 0.8;
   const hypotheticalDed =
-    hypotheticalTotal >= 3 && hypotheticalNeg > 0
+    acceptedTotal + rejectedRecords.length >= 3 && hypotheticalTotal > 0 && hypotheticalNeg > 0
       ? Math.min(10, Math.round((hypotheticalNeg / hypotheticalTotal) * 12))
       : 0;
   const savedPoints = Math.max(0, hypotheticalDed - deduction);
@@ -434,7 +468,15 @@ export function buildProductOpinionReport(opinions = []) {
       severeWeight: 1.4,
       severeContrib: Number(severeContrib.toFixed(2)),
       weightedNeg: Number(weightedNeg.toFixed(2)),
-      weightedNegRatePct: acceptedTotal > 0 ? Math.round((weightedNeg / acceptedTotal) * 100) : 0,
+      weightedNegRatePct: weightedTotal > 0 ? Math.round((weightedNeg / weightedTotal) * 100) : 0,
+      siteWeight: SITE_OPINION_WEIGHT,
+      externalWeight: EXTERNAL_OPINION_WEIGHT,
+      externalCap: EXTERNAL_DEDUCTION_CAP,
+      siteAccepted,
+      externalAccepted,
+      weightedTotal: Number(weightedTotal.toFixed(2)),
+      siteDeduction: Math.min(10, siteDedRaw),
+      externalDeduction: extDedRaw,
     },
     rejectedRecords,
     wordCloud,
