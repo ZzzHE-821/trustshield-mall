@@ -182,6 +182,14 @@ def main():
     assert recs['#r4']['accepted'] is False, recs['#r4']
 
     import opinion_crawler
+    r_ship = opinion_crawler.classify_opinion_local('運送問題', rating=5)
+    assert r_ship['accepted'] is False and '物流' in r_ship['reject_reason'], r_ship
+    r_weather = opinion_crawler.classify_opinion_local('今天天氣真好', rating=5)
+    assert r_weather['accepted'] is False and '與商品無關' in r_weather['reject_reason'], r_weather
+    r_issue = opinion_crawler.classify_opinion_local('這支手機螢幕有問題', rating=5)
+    assert r_issue['accepted'] is True and r_issue['polarity'].startswith('negative') and r_issue['mismatch_warning'] is True, r_issue
+    r_ok = opinion_crawler.classify_opinion_local('商品品質優質且與圖片相符', rating=5)
+    assert r_ok['accepted'] is True and r_ok['polarity'] == 'positive_strong', r_ok
     assert opinion_crawler._is_article_permalink('https://www.ptt.cc/bbs/MobileComm/search?q=iPhone') is False
     assert opinion_crawler._is_article_permalink('https://www.ptt.cc/bbs/MobileComm/M.1730000001.A.123.html') is True
     assert opinion_crawler._url_matches_domain('https://support.apple.com/zh-tw/111831', 'mobile01.com') is False

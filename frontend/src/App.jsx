@@ -16,7 +16,7 @@ import {
   computeSellerCreditState,
   evaluateSellerTerms,
 } from './engines/creditEngine.js';
-import { buildProductOpinionReport } from './engines/opinionEngine.js';
+import { buildProductOpinionReport, classifySingleOpinionLocal } from './engines/opinionEngine.js';
 import { evaluateSettlementBatch } from './engines/settlementEngine.js';
 import {
   computeBrowserDeviceFingerprint,
@@ -70,6 +70,32 @@ function isValidPersistedOpinion(o) {
   );
 }
 
+function reevaluateUserSiteOpinion(o, context) {
+  if (!o || o.platform !== '站內評論') return o;
+  const oid = String(o.id || '');
+  if (!(oid.startsWith('op-') || oid.startsWith('sop-'))) return o;
+  const re = classifySingleOpinionLocal(o.rawText, o.rating, context);
+  if (o.ghostbanned) {
+    return {
+      ...o,
+      accepted: false,
+      polarity: 'rejected',
+      score: 0,
+      keywords: [],
+      mismatchWarning: false,
+    };
+  }
+  return {
+    ...o,
+    accepted: Boolean(re.accepted),
+    polarity: re.polarity,
+    score: Number(re.score || 0),
+    rejectReason: re.rejectReason || '',
+    keywords: re.keywords || [],
+    mismatchWarning: Boolean(re.mismatchWarning),
+  };
+}
+
 function sanitizePersistedState(rawState) {
   if (!rawState || typeof rawState !== 'object') return rawState;
   return {
@@ -78,14 +104,22 @@ function sanitizePersistedState(rawState) {
       ? rawState.sellers.map((s) => ({
           ...s,
           sellerOpinions: Array.isArray(s.sellerOpinions)
-            ? s.sellerOpinions.filter(isValidPersistedOpinion)
+            ? s.sellerOpinions
+                .filter(isValidPersistedOpinion)
+                .map((o) => reevaluateUserSiteOpinion(o, { sellerName: s.name, isSellerReview: true }))
             : [],
         }))
       : [],
     products: Array.isArray(rawState.products)
       ? rawState.products.map((p) => ({
           ...p,
-          opinions: Array.isArray(p.opinions) ? p.opinions.filter(isValidPersistedOpinion) : [],
+          opinions: Array.isArray(p.opinions)
+            ? p.opinions
+                .filter(isValidPersistedOpinion)
+                .map((o) =>
+                  reevaluateUserSiteOpinion(o, { productName: p.name, categoryCode: p.categoryCode })
+                )
+            : [],
         }))
       : [],
   };

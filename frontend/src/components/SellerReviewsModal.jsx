@@ -52,7 +52,10 @@ export default function SellerReviewsModal({
     setSubmitting(true);
     setNotice('');
     try {
-      const analysis = await classifyNewBuyerReview(reviewText.trim(), rating);
+      const analysis = await classifyNewBuyerReview(reviewText.trim(), rating, {
+        sellerName: seller.name,
+        isSellerReview: true,
+      });
       await onSubmitSellerReview(seller.id, {
         rating,
         rawText: reviewText.trim(),
@@ -118,7 +121,13 @@ export default function SellerReviewsModal({
             <div className="font-bold text-slate-900">
               🌐 後台爬蟲即時抓取網路評論（PTT 推文 / Dcard / Threads / Mobile01 / 台灣新聞）
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleCrawl();
+              }}
+              className="flex flex-wrap items-center gap-2"
+            >
               <input
                 type="text"
                 value={crawlKeyword}
@@ -127,15 +136,14 @@ export default function SellerReviewsModal({
                 className="flex-1 min-w-[240px] px-3 py-2 border border-slate-300 rounded-xl bg-white text-sm"
               />
               <button
-                type="button"
+                type="submit"
                 disabled={crawling}
-                onClick={() => handleCrawl()}
                 className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Search className="w-3.5 h-3.5" />
                 {crawling ? '後台爬取網路評論中...' : '啟動後台爬蟲抓取網路評論'}
               </button>
-            </div>
+            </form>
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
               <span className="text-[11px] text-slate-500 font-medium">快速實測關鍵字：</span>
               {quickKeywords.map((kw) => (

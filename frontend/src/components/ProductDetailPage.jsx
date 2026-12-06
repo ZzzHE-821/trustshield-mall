@@ -63,13 +63,7 @@ export default function ProductDetailPage({
   useEffect(() => {
     const cleanKw = deriveCleanCrawlKeyword(product.name || '');
     setCrawlKw(cleanKw);
-    if (
-      INTEGRATION_FLAGS.hasPythonApi &&
-      !hasValidExternal &&
-      onCrawlOpinion &&
-      cleanKw &&
-      !autoCrawledRef.current.has(product.id)
-    ) {
+    if (!hasValidExternal && onCrawlOpinion && cleanKw && !autoCrawledRef.current.has(product.id)) {
       autoCrawledRef.current.add(product.id);
       setCrawling(true);
       onCrawlOpinion(product.id, cleanKw)
@@ -119,7 +113,10 @@ export default function ProductDetailPage({
     setSubmitting(true);
     setReviewNotice('');
     try {
-      const analysis = await classifyNewBuyerReview(reviewText.trim(), rating);
+      const analysis = await classifyNewBuyerReview(reviewText.trim(), rating, {
+        productName: product.name,
+        categoryCode: product.categoryCode,
+      });
       await onSubmitReview(product.id, {
         rating,
         rawText: reviewText.trim(),
@@ -344,7 +341,13 @@ export default function ProductDetailPage({
               可自訂搜尋關鍵字，後端會即時爬取公開討論與推文並進行語意雜訊過濾
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleLiveCrawl();
+            }}
+            className="flex flex-wrap items-center gap-2"
+          >
             <input
               type="text"
               value={crawlKw}
@@ -353,15 +356,14 @@ export default function ProductDetailPage({
               className="px-3 py-2 border border-slate-300 rounded-xl text-xs w-52"
             />
             <button
-              type="button"
+              type="submit"
               disabled={crawling}
-              onClick={handleLiveCrawl}
               className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               <Search className="w-3.5 h-3.5" />
               {crawling ? '正在爬取與語意過濾...' : '立即爬取網路評論'}
             </button>
-          </div>
+          </form>
         </div>
         {crawlNotice && (
           <div className="p-2.5 rounded-lg bg-sky-50 border border-sky-200 text-sky-900 font-semibold">{crawlNotice}</div>

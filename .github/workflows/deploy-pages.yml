@@ -3,6 +3,8 @@ name: Deploy TrustShield Mall to GitHub Pages
 on:
   push:
     branches: ['main']
+  schedule:
+    - cron: '0 */12 * * *'
   workflow_dispatch:
 
 permissions:
@@ -23,6 +25,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Setup Python & Refresh Real Crawled Review Snapshot
+        continue-on-error: true
+        run: |
+          python3 -m pip install --quiet requests beautifulsoup4
+          python3 crawler/build_public_snapshot.py
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

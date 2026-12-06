@@ -70,30 +70,99 @@ export async function createEcpaySandboxOrder(payload) {
   }
 }
 
-export async function triggerExternalOpinionCrawl(keyword, targetId = '', targetType = 'product') {
-  if (!INTEGRATION_FLAGS.hasPythonApi) {
-    return {
-      status: 'unconnected',
-      reason: '尚未連接後端爬蟲 API（請確認 VITE_PYTHON_API_URL 已指向本機 8000 或 Render）',
-      raw_records: [],
-    };
-  }
+async function loadPublicCrawlSnapshotFallback(keyword) {
   try {
-    const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/crawl-opinion`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        keyword,
-        product_id: targetId,
-        target_id: targetId,
-        target_type: targetType,
-      }),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
-  } catch (err) {
-    return { status: 'error', reason: err.message, raw_records: [] };
+    const base = (import.meta?.env?.BASE_URL || '/').replace(/\/?$/, '/');
+    const res = await fetch(`${base}crawled_opinions.json`, { cache: 'no-cache' });
+    if (!res.ok) return null;
+    const snap = await res.json();
+    const byKw = snap?.by_keyword || {};
+    const kwClean = String(keyword || '').trim();
+    const kwLower = kwClean.toLowerCase();
+
+    // 1. Direct or substring key match in snapshot
+    const matchedKey =
+      Object.keys(byKw).find((k) => k.toLowerCase() === kwLower) ||
+      Object.keys(byKw).find(
+        (k) => kwLower.includes(k.toLowerCase()) || k.toLowerCase().includes(kwLower)
+      );
+    if (matchedKey && Array.isArray(byKw[matchedKey]?.raw_records)) {
+      return {
+        status: 'ok',
+        from_public_snapshot: true,
+        ...byKw[matchedKey],
+      };
+    }
+
+    // 2. Token match across all real crawled records in snapshot
+    const tokens = (kwClean.match(/[A-Za-z0-9]{2,}|[\u4e00-\u9fff]{2,}/g) || []).map((t) =>
+      t.toLowerCase()
+    );
+    const allRecs = Array.isArray(snap?.all_records) ? snap.all_records : [];
+    const matched = tokens.length
+      ? allRecs.filter((r) => {
+          const hay = `${r.source_title || ''} ${r.raw_text || ''} ${r.review_summary || ''} ${r.snapshot_keyword || ''}`.toLowerCase();
+          return tokens.some((tok) => hay.includes(tok));
+        })
+      : [];
+
+    const sourceStats = {};
+    let acceptedCount = 0;
+    let rejectedCount = 0;
+    for (const r of matched) {
+      sourceStats[r.platform] = (sourceStats[r.platform] || 0) + 1;
+      if (r.accepted) acceptedCount += 1;
+      else rejectedCount += 1;
+    }
+
+    return {
+      status: 'ok',
+      from_public_snapshot: true,
+      keyword: kwClean,
+      crawled_count: matched.length,
+      filtered_irrelevant_count: Object.values(byKw).reduce(
+        (acc, v) => acc + Number(v?.filtered_irrelevant_count || 0),
+        0
+      ),
+      source_stats: sourceStats,
+      accepted_count: acceptedCount,
+      rejected_count: rejectedCount,
+      raw_records: matched,
+    };
+  } catch {
+    return null;
   }
+}
+
+export async function triggerExternalOpinionCrawl(keyword, targetId = '', targetType = 'product') {
+  if (INTEGRATION_FLAGS.hasPythonApi) {
+    try {
+      const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/crawl-opinion`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          keyword,
+          product_id: targetId,
+          target_id: targetId,
+          target_type: targetType,
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } catch (err) {
+      const snapRes = await loadPublicCrawlSnapshotFallback(keyword);
+      if (snapRes) return snapRes;
+      return { status: 'error', reason: err.message, raw_records: [] };
+    }
+  }
+
+  const snapRes = await loadPublicCrawlSnapshotFallback(keyword);
+  if (snapRes) return snapRes;
+  return {
+    status: 'unconnected',
+    reason: '尚未連接後端爬蟲 API，且查無公開實測快取檔',
+    raw_records: [],
+  };
 }
 
 export async function fetchBackendCrawlLogs() {

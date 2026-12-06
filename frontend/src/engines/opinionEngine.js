@@ -1,10 +1,49 @@
 import { analyzeTextWithGemini } from './apiClient.js';
 
 const PROFANITY_RE = /(幹你|靠北|三小|白痴|智障|去死|垃圾店|死全家|操你|王八)/i;
-const LOGISTICS_FAULT_RE = /(黑貓|超商|物流|宅配|貨運|配送).{0,12}(太慢|延遲|壓扁|摔到|態度差)/;
+const LOGISTICS_FAULT_RE =
+  /((黑貓|超商|物流|宅配|貨運|配送|運送|寄送|快遞|店到店|送貨|取貨).{0,12}(問題|太慢|延遲|很慢|慢|壓扁|摔到|態度差|搞丟|遺失|未到|沒到|卡住|破損|爛|差)|(問題|延遲|太慢|壓扁).{0,8}(物流|運送|配送|宅配))/;
+const PRODUCT_DEFECT_ESCAPE_RE =
+  /(瑕疵|故障|假貨|缺件|壞掉|壞了|寄錯|送錯|不一樣|機身|螢幕|電池|鏡頭|功能|無法開機|斷電)/;
+const OFF_TOPIC_REVIEW_RE =
+  /(還沒拆封|尚未拆封|還沒用|未使用|先給五星|先給好評|為了蝦幣|為了點數|賺點數|隨便打|測試留言|路過簽到|今天天氣|吃午餐|吃晚餐|無關商品)/;
+const PRODUCT_ISSUE_RE = /(有問題|問題很多|問題多|不穩|掉電|當機|發燙|過熱|漏水|雜音|斷線|失靈)/;
 const SARCASM_POS_RE = /(太爛了吧|好扯喔|氣死).{0,15}(帥到|美到|好用|被問爆|回購|質感爆表)/;
 const WRONG_ITEM_RE = /(我要的是|我買的是|訂的是|下單的是|買的是).{1,20}(給我|寄來|送來|變成|收到)/;
 const SHILL_PHRASES = ['超讚超推大家快買', 'CP值爆表不買後悔', '五星好評大推必買'];
+
+const PRODUCT_RELEVANCE_KW = [
+  '商品', '產品', '實品', '實物', '品質', '質感', '材質', '做工', '外觀', '尺寸', '大小', '重量',
+  '手感', '螢幕', '電池', '續航', '充電', '拍照', '鏡頭', '畫質', '音質', '降噪', '散熱', '效能',
+  '保溫', '保冰', '防風', '防水', '透氣', '容量', '功能', '效果', '開箱', '實測', '使用', '用起來',
+  '好穿', '好喝', '好用', '難用', '耐用', '設計', '規格', '顏色', '色差', '刮痕', '圖片', '照片',
+  '相符', '符合', '一樣', '瑕疵', '故障', '壞掉', '壞了', '缺件', '寄錯', '正品', '假貨', '序號',
+  '保固', '配件', '開機', '運作', '穩定', '流暢', '順暢', '亮麗', '舒適', '機身', '性價比',
+];
+
+const SELLER_SERVICE_RELEVANCE_KW = [
+  '賣家', '賣場', '店家', '客服', '服務', '態度', '出貨', '包裝', '回覆', '退貨', '換貨', '售後',
+  '效率', '信用', '推薦這家', '這間',
+];
+
+function checkProductRelevance(text, context = {}) {
+  const t = (text || '').trim();
+  if (PRODUCT_RELEVANCE_KW.some((k) => t.includes(k))) return true;
+  if (context?.isSellerReview && SELLER_SERVICE_RELEVANCE_KW.some((k) => t.includes(k))) return true;
+  if (WRONG_ITEM_RE.test(t) || PRODUCT_ISSUE_RE.test(t)) return true;
+
+  const entityText = `${context?.productName || ''} ${context?.sellerName || ''}`.trim();
+  if (entityText) {
+    const tokens = (entityText.match(/[A-Za-z0-9]{2,}|[\u4e00-\u9fff]{2,}/g) || []).filter(
+      (tok) => !['台灣', '公司貨', '旗艦館', '專賣', '嚴選', '示範'].includes(tok)
+    );
+    const lowerT = t.toLowerCase();
+    if (tokens.some((tok) => lowerT.includes(tok.toLowerCase()))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 const SEVERE_NEG_KW = [
   '假貨', '仿冒', '空包彈', '不能用', '故障', '斷電', '詐騙', '破損', '不給退', '推諉', '螢幕破',
@@ -57,10 +96,10 @@ function extractLocalKeywords(text) {
 }
 
 /**
- * Local multi-layer semantic & noise classifier.
- * Text semantics strictly override star ratings (catches 5-star reviews complaining about defects).
+ * Local multi-layer semantic & product-relevance classifier.
+ * Text semantics strictly override star ratings, and non-product/logistics chatter is rejected (0 pts).
  */
-export function classifySingleOpinionLocal(text, rating = null) {
+export function classifySingleOpinionLocal(text, rating = null, context = {}) {
   const t = (text || '').trim();
   if (isGibberish(t)) {
     return {
@@ -92,12 +131,22 @@ export function classifySingleOpinionLocal(text, rating = null) {
       mismatchWarning: false,
     };
   }
-  if (LOGISTICS_FAULT_RE.test(t) && !['瑕疵', '故障', '假貨', '缺件'].some((k) => t.includes(k))) {
+  if (LOGISTICS_FAULT_RE.test(t) && !PRODUCT_DEFECT_ESCAPE_RE.test(t)) {
     return {
       accepted: false,
       polarity: 'rejected',
       score: 0,
-      rejectReason: '物流配送責任（非賣家商品品質問題）',
+      rejectReason: '物流／運送配送問題（非賣家商品本體品質責任，不計分）',
+      keywords: [],
+      mismatchWarning: false,
+    };
+  }
+  if (OFF_TOPIC_REVIEW_RE.test(t)) {
+    return {
+      accepted: false,
+      polarity: 'rejected',
+      score: 0,
+      rejectReason: '尚未體驗實物、湊字賺點數或與商品無關之灌水內容（不計分）',
       keywords: [],
       mismatchWarning: false,
     };
@@ -117,6 +166,8 @@ export function classifySingleOpinionLocal(text, rating = null) {
   const foundSevere = SEVERE_NEG_KW.filter((k) => t.includes(k));
   const foundMild = MILD_NEG_KW.filter((k) => t.includes(k));
   const foundPos = POS_KW.filter((k) => t.includes(k));
+  const hasProductIssue = PRODUCT_ISSUE_RE.test(t);
+  const hasProductRelevance = checkProductRelevance(t, context);
 
   if (wrongItemMatched || foundSevere.length > 0) {
     const kws = [...(wrongItemMatched ? ['寄錯商品'] : []), ...foundSevere].slice(0, 3);
@@ -130,18 +181,34 @@ export function classifySingleOpinionLocal(text, rating = null) {
     };
   }
 
-  if (foundMild.length > 0 || /(雷品|氣死)/.test(t)) {
+  if (!hasProductRelevance && foundMild.length === 0 && !hasProductIssue) {
+    return {
+      accepted: false,
+      polarity: 'rejected',
+      score: 0,
+      rejectReason: '內容未提及商品本身品質、功能或實際使用體驗（與商品無關，不計分）',
+      keywords: [],
+      mismatchWarning: false,
+    };
+  }
+
+  if (foundMild.length > 0 || hasProductIssue || /(雷品|氣死)/.test(t)) {
     return {
       accepted: true,
       polarity: 'negative_mild',
       score: -0.5,
       rejectReason: '',
-      keywords: foundMild.length > 0 ? foundMild.slice(0, 3) : ['品質欠佳'],
+      keywords:
+        foundMild.length > 0
+          ? foundMild.slice(0, 3)
+          : extractLocalKeywords(t).length > 0
+          ? extractLocalKeywords(t)
+          : ['品質異常'],
       mismatchWarning: rating !== null && rating >= 4,
     };
   }
 
-  if (foundPos.length > 0) {
+  if (foundPos.length > 0 && hasProductRelevance) {
     if (rating !== null && rating <= 2) {
       const kws = extractLocalKeywords(t);
       return {
@@ -163,7 +230,7 @@ export function classifySingleOpinionLocal(text, rating = null) {
     };
   }
 
-  if (t.length >= 4 && rating !== null) {
+  if (t.length >= 4 && rating !== null && hasProductRelevance) {
     const fallbackKws = extractLocalKeywords(t);
     if (rating <= 2) {
       const isSevere = rating === 1 && t.length >= 8;
@@ -189,8 +256,8 @@ export function classifySingleOpinionLocal(text, rating = null) {
     if (rating >= 4) {
       return {
         accepted: true,
-        polarity: rating === 5 ? 'positive_strong' : 'positive_mild',
-        score: rating === 5 ? 0.9 : 0.7,
+        polarity: rating >= 5 ? 'positive_strong' : 'positive_mild',
+        score: rating >= 5 ? 0.85 : 0.65,
         rejectReason: '',
         keywords: fallbackKws.length > 0 ? fallbackKws : ['品質穩定'],
         mismatchWarning: false,
@@ -202,7 +269,7 @@ export function classifySingleOpinionLocal(text, rating = null) {
     accepted: false,
     polarity: 'rejected',
     score: 0,
-    rejectReason: '純情緒宣洩或缺乏具體商品事實依據',
+    rejectReason: '內容未提及商品本身品質、功能或實際使用體驗（與商品無關，不計分）',
     keywords: [],
     mismatchWarning: false,
   };
@@ -211,18 +278,21 @@ export function classifySingleOpinionLocal(text, rating = null) {
 /**
  * Classify a newly submitted buyer review (uses Gemini when VITE_GEMINI_API_KEY is set).
  */
-export async function classifyNewBuyerReview(text, rating) {
+export async function classifyNewBuyerReview(text, rating, context = {}) {
+  const targetLabel = context?.productName || context?.sellerName || '目標商品／賣場';
   const prompt =
-    `你是電商輿情風控分析師。請分析這則買家商品評論（星等 ${rating} 星，內容：「${text}」）。\n` +
-    `規則：1. 若為髒話/無意義亂碼/水軍灌水/純物流延誤/反串/純情緒無事實 -> accepted=false。\n` +
-    `2. 即使買家給 5 顆星，只要內文在說商品瑕疵、故障、不好用 -> accepted=true 且歸類負評，並設 mismatchWarning=true。\n` +
+    `你是電商輿情風控分析師。請分析這則買家評論是否「實質針對「${targetLabel}」本身的品質、功能或交易服務」（星等 ${rating} 星，內容：「${text}」）。\n` +
+    `規則：1. 若為髒話、無意義亂碼、純物流／運送抱怨（例如運送問題、黑貓太慢）、尚未拆封、湊點數、或與商品本體無關之內容 -> accepted=false。\n` +
+    `2. 即使買家給 4~5 顆星，只要內文指出商品瑕疵、故障或具體功能問題 -> accepted=true 且歸類負評，並設 mismatchWarning=true。\n` +
     `請回傳 JSON：{"accepted":true,"polarity":"positive_strong|positive_mild|negative_mild|negative_severe|rejected","score":-1到1,"rejectReason":"","keywords":["2到4字詞"],"mismatchWarning":false}`;
 
   const ai = await analyzeTextWithGemini(prompt);
   if (ai && typeof ai.accepted === 'boolean') {
-    return ai;
+    if (!ai.accepted || (checkProductRelevance(text, context) && (!LOGISTICS_FAULT_RE.test(text) || PRODUCT_DEFECT_ESCAPE_RE.test(text)))) {
+      return ai;
+    }
   }
-  return classifySingleOpinionLocal(text, rating);
+  return classifySingleOpinionLocal(text, rating, context);
 }
 
 const SEARCH_URL_REGEX = /(\/search\?|googlesearch\.php|bing\.com\/search|google\.com\/search)/i;

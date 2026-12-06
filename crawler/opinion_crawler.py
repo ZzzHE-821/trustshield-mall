@@ -32,10 +32,27 @@ except ImportError:
 
 
 PROFANITY_PATTERNS = re.compile(r'(幹你|靠北|三小|白痴|智障|去死|垃圾店|死全家|操你|王八)', re.IGNORECASE)
-LOGISTICS_FAULT_PATTERN = re.compile(r'(黑貓|超商|物流|宅配|貨運|配送).{0,12}(太慢|延遲|壓扁|摔到|態度差)')
+LOGISTICS_FAULT_PATTERN = re.compile(
+    r'((?:黑貓|超商|物流|宅配|貨運|配送|運送|寄送|快遞|店到店|送貨|取貨).{0,12}'
+    r'(?:問題|太慢|延遲|很慢|慢|壓扁|摔到|態度差|搞丟|遺失|未到|沒到|卡住|破損|爛|差)'
+    r'|(?:問題|延遲|太慢|壓扁).{0,8}(?:物流|運送|配送|宅配))'
+)
+PRODUCT_DEFECT_ESCAPE_PATTERN = re.compile(r'(瑕疵|故障|假貨|缺件|壞掉|壞了|寄錯|送錯|不一樣|機身|螢幕|電池|鏡頭|功能|無法開機|斷電)')
+OFF_TOPIC_REVIEW_PATTERN = re.compile(r'(還沒拆封|尚未拆封|還沒用|未使用|先給五星|先給好評|為了蝦幣|為了點數|賺點數|隨便打|測試留言|路過簽到|今天天氣|吃午餐|吃晚餐|無關商品)')
+PRODUCT_ISSUE_PATTERN = re.compile(r'(有問題|問題很多|問題多|不穩|掉電|當機|發燙|過熱|漏水|雜音|斷線|失靈)')
 SARCASM_POSITIVE_PATTERN = re.compile(r'(太爛了吧|好扯喔|氣死).{0,15}(帥到|美到|好用|被問爆|回購|質感爆表)')
 WRONG_ITEM_PATTERN = re.compile(r'(我要的是|我買的是|訂的是|下單的是|買的是).{1,20}(給我|寄來|送來|變成|收到)')
 SHILL_PHRASES = ('超讚超推大家快買', 'CP值爆表不買後悔', '五星好評大推必買')
+
+PRODUCT_RELEVANCE_TERMS = (
+    '商品', '產品', '實品', '實物', '品質', '質感', '材質', '做工', '外觀', '尺寸', '大小', '重量',
+    '手感', '螢幕', '電池', '續航', '充電', '拍照', '鏡頭', '畫質', '音質', '降噪', '散熱', '效能',
+    '保溫', '保冰', '防風', '防水', '透氣', '容量', '功能', '效果', '開箱', '實測', '使用', '用起來',
+    '好穿', '好喝', '好用', '難用', '耐用', '設計', '規格', '顏色', '色差', '刮痕', '圖片', '照片',
+    '相符', '符合', '一樣', '瑕疵', '故障', '壞掉', '壞了', '缺件', '寄錯', '正品', '假貨', '序號',
+    '保固', '配件', '開機', '運作', '穩定', '流暢', '順暢', '亮麗', '舒適', '機身', '賣家', '賣場',
+    '出貨', '包裝', '客服', '退貨', '售後',
+)
 
 
 def _is_gibberish(text: str) -> bool:
@@ -1095,7 +1112,7 @@ def _extract_local_keywords(text: str):
 
 
 def classify_opinion_local(text: str, rating=None, is_product_review: bool = False):
-    """Local multi-layer semantic & noise filter (supports 5-star mismatch, profanity, gibberish, logistics)."""
+    """Local multi-layer semantic & product-relevance filter (rejects shipping-only & off-topic filler)."""
     t = (text or '').strip()
     if _is_gibberish(t):
         return {'accepted': False, 'polarity': 'rejected', 'score': 0.0, 'reject_reason': '無意義亂碼或過短灌水', 'keywords': [], 'mismatch_warning': False}
@@ -1103,8 +1120,10 @@ def classify_opinion_local(text: str, rating=None, is_product_review: bool = Fal
         return {'accepted': False, 'polarity': 'rejected', 'score': 0.0, 'reject_reason': '粗俗髒話／純情緒謾罵無具體商品事實', 'keywords': [], 'mismatch_warning': False}
     if any(p in t for p in SHILL_PHRASES):
         return {'accepted': False, 'polarity': 'rejected', 'score': 0.0, 'reject_reason': '疑似水軍高度雷同灌水模板', 'keywords': [], 'mismatch_warning': False}
-    if LOGISTICS_FAULT_PATTERN.search(t) and not any(k in t for k in ('瑕疵', '故障', '假貨', '缺件')):
-        return {'accepted': False, 'polarity': 'rejected', 'score': 0.0, 'reject_reason': '物流配送責任（非賣家商品品質問題）', 'keywords': [], 'mismatch_warning': False}
+    if LOGISTICS_FAULT_PATTERN.search(t) and not PRODUCT_DEFECT_ESCAPE_PATTERN.search(t):
+        return {'accepted': False, 'polarity': 'rejected', 'score': 0.0, 'reject_reason': '物流／運送配送問題（非賣家商品本體品質責任，不計分）', 'keywords': [], 'mismatch_warning': False}
+    if OFF_TOPIC_REVIEW_PATTERN.search(t):
+        return {'accepted': False, 'polarity': 'rejected', 'score': 0.0, 'reject_reason': '尚未體驗實物、湊字賺點數或與商品無關之灌水內容（不計分）', 'keywords': [], 'mismatch_warning': False}
     if SARCASM_POSITIVE_PATTERN.search(t):
         return {'accepted': False, 'polarity': 'rejected', 'score': 0.0, 'reject_reason': '反串語氣（文字與字面極度矛盾，隔離不計分）', 'keywords': [], 'mismatch_warning': False}
 
@@ -1131,20 +1150,30 @@ def classify_opinion_local(text: str, rating=None, is_product_review: bool = Fal
     found_severe = [k for k in severe_neg_kw if k in t]
     found_mild = [k for k in mild_neg_kw if k in t]
     found_pos = [k for k in pos_kw if k in t]
+    has_product_issue = bool(PRODUCT_ISSUE_PATTERN.search(t))
+    has_product_relevance = (
+        is_product_review
+        or any(k in t for k in PRODUCT_RELEVANCE_TERMS)
+        or wrong_item
+        or has_product_issue
+    )
     mismatch = rating is not None and rating >= 4
 
     if wrong_item or found_severe:
         kws = ((['寄錯商品'] if wrong_item else []) + found_severe)[:3] or ['商品不符']
         return {'accepted': True, 'polarity': 'negative_severe', 'score': -0.9, 'reject_reason': '', 'keywords': kws, 'mismatch_warning': mismatch}
-    if found_mild or re.search(r'(雷品|氣死)', t):
-        return {'accepted': True, 'polarity': 'negative_mild', 'score': -0.5, 'reject_reason': '', 'keywords': found_mild[:3] or ['品質欠佳'], 'mismatch_warning': mismatch}
-    if found_pos:
+    if not has_product_relevance and not found_mild and not has_product_issue:
+        return {'accepted': False, 'polarity': 'rejected', 'score': 0.0, 'reject_reason': '內容未提及商品本身品質、功能或實際使用體驗（與商品無關，不計分）', 'keywords': [], 'mismatch_warning': False}
+    if found_mild or has_product_issue or re.search(r'(雷品|氣死)', t):
+        kws = found_mild[:3] or _extract_local_keywords(t) or ['品質異常']
+        return {'accepted': True, 'polarity': 'negative_mild', 'score': -0.5, 'reject_reason': '', 'keywords': kws, 'mismatch_warning': mismatch}
+    if found_pos and has_product_relevance:
         if rating is not None and rating <= 2:
             kws = _extract_local_keywords(t) or found_pos[:3]
             return {'accepted': True, 'polarity': 'negative_mild', 'score': -0.45, 'reject_reason': '', 'keywords': kws, 'mismatch_warning': False}
         return {'accepted': True, 'polarity': 'positive_strong' if (rating or 4) >= 5 else 'positive_mild', 'score': 0.9 if rating == 5 else 0.75, 'reject_reason': '', 'keywords': found_pos[:3], 'mismatch_warning': False}
 
-    if len(t) >= 4 and rating is not None:
+    if len(t) >= 4 and rating is not None and has_product_relevance:
         kws = _extract_local_keywords(t)
         if rating <= 2:
             is_severe = rating == 1 and len(t) >= 8
@@ -1152,26 +1181,20 @@ def classify_opinion_local(text: str, rating=None, is_product_review: bool = Fal
         if rating == 3:
             return {'accepted': True, 'polarity': 'positive_mild', 'score': 0.25, 'reject_reason': '', 'keywords': kws or ['一般評價'], 'mismatch_warning': False}
         if rating >= 4:
-            return {'accepted': True, 'polarity': 'positive_strong' if rating >= 5 else 'positive_mild', 'score': 0.9 if rating >= 5 else 0.7, 'reject_reason': '', 'keywords': kws or ['品質穩定'], 'mismatch_warning': False}
+            return {'accepted': True, 'polarity': 'positive_strong' if rating >= 5 else 'positive_mild', 'score': 0.85 if rating >= 5 else 0.65, 'reject_reason': '', 'keywords': kws or ['品質穩定'], 'mismatch_warning': False}
 
     # Accept verified external product evaluations with concrete aspects/experience cues >= 8 chars
-    if rating is None and len(t) >= 8:
-        has_aspect_or_exp = (
-            is_product_review
-            or any(kw in t for kws in PRODUCT_ASPECT_MAP.values() for kw in kws)
-            or any(cue in t for cue in EXPERIENCE_CUES)
-        )
-        if has_aspect_or_exp:
-            return {
-                'accepted': True,
-                'polarity': 'positive_mild',
-                'score': 0.35,
-                'reject_reason': '',
-                'keywords': _extract_local_keywords(t) or ['實測討論'],
-                'mismatch_warning': False,
-            }
+    if rating is None and len(t) >= 8 and has_product_relevance:
+        return {
+            'accepted': True,
+            'polarity': 'positive_mild',
+            'score': 0.35,
+            'reject_reason': '',
+            'keywords': _extract_local_keywords(t) or ['實測討論'],
+            'mismatch_warning': False,
+        }
 
-    return {'accepted': False, 'polarity': 'rejected', 'score': 0.0, 'reject_reason': '缺乏具體商品實測事實依據（非針對商品評價）', 'keywords': [], 'mismatch_warning': False}
+    return {'accepted': False, 'polarity': 'rejected', 'score': 0.0, 'reject_reason': '內容未提及商品本身品質、功能或實際使用體驗（與商品無關，不計分）', 'keywords': [], 'mismatch_warning': False}
 
 
 def analyze_opinion_batch(items):
