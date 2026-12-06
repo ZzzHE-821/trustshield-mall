@@ -42,6 +42,10 @@ export function setCustomPythonApiUrl(url = '') {
   }
 }
 
+export function getActivePythonApiUrl() {
+  return getEnvVar('VITE_PYTHON_API_URL', '').replace(/\/$/, '');
+}
+
 export const ENV = {
   PYTHON_API_URL: getEnvVar('VITE_PYTHON_API_URL', ''),
   GEMINI_API_KEY: getEnvVar('VITE_GEMINI_API_KEY', ''),

@@ -1,21 +1,53 @@
-import { ENV, INTEGRATION_FLAGS } from '../config/env.js';
+import { ENV, INTEGRATION_FLAGS, getActivePythonApiUrl, setCustomPythonApiUrl } from '../config/env.js';
 
-export async function checkScannerHealth() {
-  if (!INTEGRATION_FLAGS.hasPythonApi) {
-    return { connected: false, reason: '尚未設定 VITE_PYTHON_API_URL' };
-  }
+async function probeApiHealth(baseUrl, timeoutMs = 2500) {
+  const clean = String(baseUrl || '').replace(/\/$/, '');
+  if (!clean) return null;
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
   try {
-    const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/health`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const res = await fetch(`${clean}/api/health`, {
+      cache: 'no-store',
+      signal: ctrl?.signal,
+    });
+    if (!res.ok) return null;
     const data = await res.json();
-    return { connected: true, ...data };
-  } catch (err) {
-    return { connected: false, reason: err.message };
+    if (data?.status !== 'ok') return null;
+    return { connected: true, apiUrl: clean, ...data };
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
+export async function checkScannerHealth() {
+  const configured = getActivePythonApiUrl();
+  const candidates = configured
+    ? [configured, 'http://localhost:8000', 'http://127.0.0.1:8000'].filter(
+        (v, idx, arr) => v && arr.indexOf(v) === idx
+      )
+    : ['http://localhost:8000', 'http://127.0.0.1:8000'];
+
+  for (const cand of candidates) {
+    const hit = await probeApiHealth(cand);
+    if (hit) {
+      if (!configured) {
+        setCustomPythonApiUrl(hit.apiUrl);
+      }
+      return hit;
+    }
+  }
+  return {
+    connected: false,
+    apiUrl: '',
+    reason: configured ? `無法連線 ${configured}` : '未偵測到本機/雲端 Python OpenCV 後端',
+  };
+}
+
 export async function submitProductScanGate(payload) {
-  if (!INTEGRATION_FLAGS.hasPythonApi) {
+  const apiBase = getActivePythonApiUrl();
+  if (!apiBase) {
     return {
       status: 'unconnected',
       scan_score: null,
@@ -24,7 +56,7 @@ export async function submitProductScanGate(payload) {
       reasons: ['尚未連接外部產品掃描系統（未設定 VITE_PYTHON_API_URL），依規則不產生假分數。'],
     };
   }
-  const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/scan-product`, {
+  const res = await fetch(`${apiBase}/api/scan-product`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -33,7 +65,8 @@ export async function submitProductScanGate(payload) {
 }
 
 export async function verifySourceCertApi(payload) {
-  if (!INTEGRATION_FLAGS.hasPythonApi) {
+  const apiBase = getActivePythonApiUrl();
+  if (!apiBase) {
     return {
       status: 'pending_admin_review',
       credit_delta: 0,
@@ -45,7 +78,7 @@ export async function verifySourceCertApi(payload) {
     };
   }
   try {
-    const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/verify-cert`, {
+    const res = await fetch(`${apiBase}/api/verify-cert`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -150,9 +183,10 @@ async function loadPublicCrawlSnapshotFallback(keyword) {
 }
 
 export async function triggerExternalOpinionCrawl(keyword, targetId = '', targetType = 'product') {
-  if (INTEGRATION_FLAGS.hasPythonApi) {
+  const apiBase = getActivePythonApiUrl();
+  if (apiBase) {
     try {
-      const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/crawl-opinion`, {
+      const res = await fetch(`${apiBase}/api/crawl-opinion`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -181,9 +215,10 @@ export async function triggerExternalOpinionCrawl(keyword, targetId = '', target
 }
 
 export async function fetchBackendCrawlLogs() {
-  if (!INTEGRATION_FLAGS.hasPythonApi) return [];
+  const apiBase = getActivePythonApiUrl();
+  if (!apiBase) return [];
   try {
-    const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/crawl-logs`);
+    const res = await fetch(`${apiBase}/api/crawl-logs`);
     if (!res.ok) return [];
     const data = await res.json();
     return Array.isArray(data.logs) ? data.logs : [];
@@ -193,9 +228,10 @@ export async function fetchBackendCrawlLogs() {
 }
 
 export async function fetchBackendScanHistory() {
-  if (!INTEGRATION_FLAGS.hasPythonApi) return [];
+  const apiBase = getActivePythonApiUrl();
+  if (!apiBase) return [];
   try {
-    const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/scan-history`);
+    const res = await fetch(`${apiBase}/api/scan-history`);
     if (!res.ok) return [];
     const data = await res.json();
     return Array.isArray(data.logs) ? data.logs : [];
@@ -205,11 +241,12 @@ export async function fetchBackendScanHistory() {
 }
 
 export async function runBackendSettlement(payload) {
-  if (!INTEGRATION_FLAGS.hasPythonApi) {
+  const apiBase = getActivePythonApiUrl();
+  if (!apiBase) {
     return null;
   }
   try {
-    const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/settlement/run`, {
+    const res = await fetch(`${apiBase}/api/settlement/run`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -237,11 +274,12 @@ export async function sealForensicBaselineApi(payload) {
     return `LOCAL_${Date.now().toString(16).toUpperCase()}`;
   };
 
-  if (!INTEGRATION_FLAGS.hasPythonApi) {
+  const apiBase = getActivePythonApiUrl();
+  if (!apiBase) {
     return { status: 'local_sealed', sha256_digest: await localDigest() };
   }
   try {
-    const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/forensic/seal-baseline`, {
+    const res = await fetch(`${apiBase}/api/forensic/seal-baseline`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -277,9 +315,10 @@ export async function analyzeTextWithGemini(prompt) {
 }
 
 export async function fetchBackendAppState() {
-  if (!INTEGRATION_FLAGS.hasPythonApi) return null;
+  const apiBase = getActivePythonApiUrl();
+  if (!apiBase) return null;
   try {
-    const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/state`);
+    const res = await fetch(`${apiBase}/api/state`);
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -288,9 +327,10 @@ export async function fetchBackendAppState() {
 }
 
 export async function saveBackendAppState(state, updatedAt = '') {
-  if (!INTEGRATION_FLAGS.hasPythonApi) return null;
+  const apiBase = getActivePythonApiUrl();
+  if (!apiBase) return null;
   try {
-    const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/state`, {
+    const res = await fetch(`${apiBase}/api/state`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ state, updated_at: updatedAt }),

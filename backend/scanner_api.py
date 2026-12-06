@@ -71,6 +71,13 @@ app.add_middleware(
 )
 
 
+@app.middleware('http')
+async def add_private_network_access_header(request: Request, call_next):
+    response = await call_next(request)
+    response.headers['Access-Control-Allow-Private-Network'] = 'true'
+    return response
+
+
 class ProductScanGateRequest(BaseModel):
     transaction_id: Optional[str] = None
     product_name: Optional[str] = None
