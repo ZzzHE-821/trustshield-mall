@@ -47,7 +47,7 @@ import SellerCenter from './components/SellerCenter.jsx';
 import AdminCenter from './components/AdminCenter.jsx';
 import SellerReviewsModal from './components/SellerReviewsModal.jsx';
 
-const STORAGE_KEY = 'trustshield_mall_state_v14';
+const STORAGE_KEY = 'trustshield_mall_state_v15';
 
 const SEARCH_URL_REGEX = /(\/search\?|googlesearch\.php|bing\.com\/search|google\.com\/search)/i;
 const NON_REVIEW_TITLE_REGEX = /\[(購機|問題|情報|新聞|販售|徵求|交易|公告|問卦|爆卦|請益|挑選|閒聊|求救|發問|徵|買賣)\]/;
@@ -111,16 +111,25 @@ function sanitizePersistedState(rawState) {
         }))
       : [],
     products: Array.isArray(rawState.products)
-      ? rawState.products.map((p) => ({
-          ...p,
-          opinions: Array.isArray(p.opinions)
-            ? p.opinions
-                .filter(isValidPersistedOpinion)
-                .map((o) =>
-                  reevaluateUserSiteOpinion(o, { productName: p.name, categoryCode: p.categoryCode })
-                )
-            : [],
-        }))
+      ? rawState.products.map((p) => {
+          const isNewUserProduct = Boolean(
+            p.isUserCreatedNew || p.disableAutoCrawl || /^prod-\d+$/.test(String(p.id || ''))
+          );
+          return {
+            ...p,
+            isUserCreatedNew: isNewUserProduct,
+            disableAutoCrawl: isNewUserProduct,
+            opinions: Array.isArray(p.opinions)
+              ? p.opinions
+                  .filter((o) =>
+                    isNewUserProduct ? o?.platform === '站內評論' : isValidPersistedOpinion(o)
+                  )
+                  .map((o) =>
+                    reevaluateUserSiteOpinion(o, { productName: p.name, categoryCode: p.categoryCode })
+                  )
+              : [],
+          };
+        })
       : [],
   };
 }
@@ -1349,6 +1358,8 @@ export default function App() {
     const newProd = {
       id: `prod-${Date.now()}`,
       sellerId,
+      isUserCreatedNew: true,
+      disableAutoCrawl: true,
       ...prodData,
       weeklyOrders: 0,
       weeklySellerReturns: 0,
@@ -1370,11 +1381,23 @@ export default function App() {
               scanTxId: scanData.scanTxId || p.scanTxId,
               scanSummary: scanData.scanSummary || p.scanSummary,
               imageUrl:
-                Object.values(scanData.scanFaceThumbnails || {})[0] || p.imageUrl,
+                scanData.imageUrl ||
+                Object.values(scanData.officialReferenceImages || {})[0] ||
+                Object.values(scanData.scanFaceThumbnails || {})[0] ||
+                p.imageUrl,
               scanFaceThumbnails:
                 Object.keys(scanData.scanFaceThumbnails || {}).length > 0
                   ? scanData.scanFaceThumbnails
                   : p.scanFaceThumbnails,
+              officialReferenceImages:
+                Object.keys(scanData.officialReferenceImages || {}).length > 0
+                  ? scanData.officialReferenceImages
+                  : p.officialReferenceImages,
+              scanReport: scanData.scanReport || p.scanReport,
+              isUserCreatedNew:
+                scanData.isUserCreatedNew ?? p.isUserCreatedNew ?? /^prod-\d+$/.test(String(p.id || '')),
+              disableAutoCrawl:
+                scanData.disableAutoCrawl ?? p.disableAutoCrawl ?? /^prod-\d+$/.test(String(p.id || '')),
             }
           : p
       ),

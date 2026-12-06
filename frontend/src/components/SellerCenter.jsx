@@ -201,13 +201,21 @@ export default function SellerCenter({
       return;
     }
 
+    const resolvedCover =
+      scanResult.officialCoverUrl || Object.values(scanResult.faceThumbnails || {})[0] || '';
+
     if (rescanProduct && onUpdateProductScan) {
       onUpdateProductScan(seller.id, rescanProduct.id, {
+        imageUrl: resolvedCover || rescanProduct.imageUrl || '',
         scanScore: scanResult.scanScore,
         scanPassed: scanResult.scanPassed,
         scanTxId: scanResult.scanTxId,
         scanSummary: scanResult.scanSummary || `Product Face ID 掃描通過（${scanResult.scanScore} 分）`,
         scanFaceThumbnails: scanResult.faceThumbnails || {},
+        officialReferenceImages: scanResult.officialReferenceImages || {},
+        scanReport: scanResult.scanReport || null,
+        isUserCreatedNew: true,
+        disableAutoCrawl: true,
       });
       setRescanProduct(null);
       return;
@@ -219,12 +227,16 @@ export default function SellerCenter({
       productType: 'standard',
       price: Number(newProdPrice || 1000),
       description: newProdDesc.trim() || '賣家實拍建檔通過商品',
-      imageUrl: Object.values(scanResult.faceThumbnails || {})[0] || '',
+      imageUrl: resolvedCover,
       scanScore: scanResult.scanScore,
       scanPassed: scanResult.scanPassed,
       scanTxId: scanResult.scanTxId,
       scanSummary: scanResult.scanSummary || `Product Face ID 掃描通過（${scanResult.scanScore} 分）`,
       scanFaceThumbnails: scanResult.faceThumbnails || {},
+      officialReferenceImages: scanResult.officialReferenceImages || {},
+      scanReport: scanResult.scanReport || null,
+      isUserCreatedNew: true,
+      disableAutoCrawl: true,
     });
     setShowAddProduct(false);
     setNewProdName('');

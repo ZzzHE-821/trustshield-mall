@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { X, Camera, CheckCircle2, RefreshCw } from 'lucide-react';
 import { getActivePythonApiUrl, setCustomPythonApiUrl } from '../config/env.js';
-import { checkScannerHealth, submitProductScanGate } from '../engines/apiClient.js';
+import { checkScannerHealth, fetchSellerScanReport, submitProductScanGate } from '../engines/apiClient.js';
 
 /**
  * Integrates the user's real Product Face ID 6-face OpenCV scanner.
@@ -38,11 +38,43 @@ export default function ProductScannerModal({
     const log = payload?.authenticity_and_completeness?.six_face_inspection_log || {};
     const thumbs = {};
     for (const [faceName, entry] of Object.entries(log)) {
-      if (entry && (entry.thumbnail || entry.comparison_capture)) {
-        thumbs[faceName] = entry.thumbnail || entry.comparison_capture;
+      if (entry && (entry.comparison_capture || entry.thumbnail)) {
+        thumbs[faceName] = entry.comparison_capture || entry.thumbnail;
       }
     }
     return thumbs;
+  };
+
+  const extractOfficialReferences = (payload) => {
+    const rawRefs = payload?.product_info?.official_reference_images;
+    if (!rawRefs || typeof rawRefs !== 'object') return {};
+    const cleaned = {};
+    for (const [faceName, imgSrc] of Object.entries(rawRefs)) {
+      if (typeof imgSrc === 'string' && imgSrc.length > 0) {
+        cleaned[faceName] = imgSrc;
+      }
+    }
+    return cleaned;
+  };
+
+  const pickOfficialCover = (officialRefs, fallbackThumbs = {}) => {
+    if (officialRefs && typeof officialRefs === 'object') {
+      if (officialRefs['正面']) return officialRefs['正面'];
+      if (officialRefs['背面']) return officialRefs['背面'];
+      const firstOfficial = Object.values(officialRefs).find(Boolean);
+      if (firstOfficial) return firstOfficial;
+    }
+    return Object.values(fallbackThumbs || {}).find(Boolean) || '';
+  };
+
+  const buildCompactScanReport = (payload) => {
+    if (!payload || !payload.authenticity_and_completeness) return null;
+    return {
+      transaction_id: payload.transaction_id || '',
+      completed_timestamp: payload.completed_timestamp || '',
+      product_info: payload.product_info || {},
+      authenticity_and_completeness: payload.authenticity_and_completeness,
+    };
   };
 
   useEffect(() => {
@@ -80,37 +112,81 @@ export default function ProductScannerModal({
         }
       }
 
+      let hydratedPayload = payload;
+      if (txId && getActivePythonApiUrl()) {
+        const hasRefs = Object.keys(extractOfficialReferences(hydratedPayload)).length > 0;
+        const hasSixFaces = Object.keys(
+          hydratedPayload?.authenticity_and_completeness?.six_face_inspection_log || {}
+        ).length > 0;
+        if (!hasRefs || !hasSixFaces) {
+          const serverReport = await fetchSellerScanReport(txId);
+          if (serverReport) {
+            hydratedPayload = {
+              ...hydratedPayload,
+              ...serverReport,
+              product_info: {
+                ...(hydratedPayload.product_info || {}),
+                ...(serverReport.product_info || {}),
+              },
+              authenticity_and_completeness: {
+                ...(hydratedPayload.authenticity_and_completeness || {}),
+                ...(serverReport.authenticity_and_completeness || {}),
+              },
+            };
+          }
+        }
+      }
+
+      const faceThumbnails = extractFaceThumbnails(hydratedPayload);
+      const officialReferenceImages = extractOfficialReferences(hydratedPayload);
+      const officialCoverUrl = pickOfficialCover(officialReferenceImages, faceThumbnails);
+      const scanReport = buildCompactScanReport(hydratedPayload);
+
       onScanComplete({
         scanScore: score,
         scanPassed: passed,
         scanTxId: txId,
         scanSummary: summary,
         dynamicTenPercentDelta,
-        faceThumbnails: extractFaceThumbnails(payload),
-        rawReport: payload,
+        faceThumbnails,
+        officialReferenceImages,
+        officialCoverUrl,
+        scanReport,
+        rawReport: hydratedPayload,
       });
     };
 
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-  }, [onScanComplete]);
+  }, [categoryCode, onScanComplete, productName]);
 
   const handleSyncLatestByTx = async () => {
     setStatusMsg('正在向後端讀取該筆 Product Face ID 掃描報告...');
+    const targetTx = manualTxId.trim() || undefined;
     const gateRes = await submitProductScanGate({
-      transaction_id: manualTxId.trim() || undefined,
+      transaction_id: targetTx,
     });
     if (gateRes.scan_score === null || gateRes.scan_score === undefined) {
       setStatusMsg(gateRes.reasons?.[0] || '找不到對應掃描紀錄，系統不給予假分數。');
       return;
     }
+    const resolvedTxId = gateRes.transaction_id || manualTxId.trim();
+    const serverReport = resolvedTxId ? await fetchSellerScanReport(resolvedTxId) : null;
+    const faceThumbnails = extractFaceThumbnails(serverReport);
+    const officialReferenceImages = extractOfficialReferences(serverReport);
+    const officialCoverUrl = pickOfficialCover(officialReferenceImages, faceThumbnails);
+    const scanReport = buildCompactScanReport(serverReport);
+
     onScanComplete({
       scanScore: gateRes.scan_score,
       scanPassed: Boolean(gateRes.passed),
-      scanTxId: gateRes.transaction_id || manualTxId.trim(),
+      scanTxId: resolvedTxId,
       scanSummary: (gateRes.reasons || []).join('；'),
-      faceThumbnails: {},
-      rawReport: gateRes,
+      faceThumbnails,
+      officialReferenceImages,
+      officialCoverUrl,
+      scanReport,
+      rawReport: serverReport || gateRes,
     });
   };
 

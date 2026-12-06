@@ -240,6 +240,21 @@ export async function fetchBackendScanHistory() {
   }
 }
 
+export async function fetchSellerScanReport(transactionId) {
+  const apiBase = getActivePythonApiUrl();
+  if (!apiBase || !transactionId) return null;
+  try {
+    const res = await fetch(
+      `${apiBase}/api/get_seller_report?transaction_id=${encodeURIComponent(transactionId)}`
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.report || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function runBackendSettlement(payload) {
   const apiBase = getActivePythonApiUrl();
   if (!apiBase) {
