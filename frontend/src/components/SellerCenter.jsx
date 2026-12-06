@@ -20,7 +20,6 @@ import { getYellowCountdown } from '../engines/yellowAppealEngine.js';
 import { verifySourceCertApi, uploadMediaFile } from '../engines/apiClient.js';
 import { CATEGORY_BENCHMARKS } from '../data/seedData.js';
 import ProductScannerModal from './ProductScannerModal.jsx';
-import AntiSpoofCameraCapture from './AntiSpoofCameraCapture.jsx';
 import SellerKycPanel from './SellerKycPanel.jsx';
 import OpinionReportPanel from './OpinionReportPanel.jsx';
 
@@ -36,6 +35,7 @@ export default function SellerCenter({
   onViewProductReport,
   onCompleteKyc,
   onCreateProduct,
+  onUpdateProductScan,
   onShipOrder,
   onMarkDelivered,
   onSubmitCert,
@@ -48,14 +48,13 @@ export default function SellerCenter({
   const [carrierByOrder, setCarrierByOrder] = useState({});
   const [trackingByOrder, setTrackingByOrder] = useState({});
 
-  // Add Product + Anti-Spoof Live Camera + Mandatory Scanner state
+  // Add Product + Original Product Face ID Scanner state
   const [showAddProduct, setShowAddProduct] = useState(false);
   const [newProdName, setNewProdName] = useState('');
   const [newProdCat, setNewProdCat] = useState('cell phone');
-  const [newProdType, setNewProdType] = useState('standard'); // 'standard' | 'handmade' | 'secondhand'
   const [newProdPrice, setNewProdPrice] = useState('24900');
   const [newProdDesc, setNewProdDesc] = useState('');
-  const [antiSpoofData, setAntiSpoofData] = useState(null);
+  const [rescanProduct, setRescanProduct] = useState(null);
   const [showScannerModal, setShowScannerModal] = useState(false);
 
   // Source Cert upload state
@@ -183,31 +182,7 @@ export default function SellerCenter({
       return;
     }
     if (!newProdName.trim()) return;
-    if (!antiSpoofData) {
-      alert('依第二階段 SOP：已嚴格封鎖相簿上傳，請先使用下方「APP 專屬防偽實拍相機」完成摩爾紋/陀螺儀/GPS 浮水印實拍！');
-      return;
-    }
-    if (newProdType !== 'standard') {
-      onCreateProduct(seller.id, {
-        name: newProdName.trim(),
-        categoryCode: newProdCat,
-        productType: newProdType,
-        price: Number(newProdPrice || 1000),
-        description: newProdDesc.trim() || `${newProdType === 'handmade' ? '手作原創' : '二手非標準品'}專屬檢驗建檔商品`,
-        imageUrl: antiSpoofData.coverUrl,
-        scanScore: antiSpoofData.nonStandardScore || 82,
-        scanPassed: true,
-        scanTxId: antiSpoofData.txId,
-        forensicSha256: antiSpoofData.sha256,
-        scanSummary: antiSpoofData.nonStandardSummary,
-        scanFaceThumbnails: antiSpoofData.captures || {},
-      });
-      setShowAddProduct(false);
-      setNewProdName('');
-      setNewProdDesc('');
-      setAntiSpoofData(null);
-      return;
-    }
+    setRescanProduct(null);
     setShowScannerModal(true);
   };
 
@@ -219,29 +194,41 @@ export default function SellerCenter({
       !scanResult.scanPassed ||
       scanResult.scanScore < 60
     ) {
+      setRescanProduct(null);
       alert(
         `❌ Product Face ID 系統掃描未通過（${scanResult.scanScore ?? '未取得'} 分，門檻需 ≥ 60 分且通過同產品驗證）！\n原因：${scanResult.scanSummary}\n請重新實拍掃描通過後才能上架。`
       );
       return;
     }
+
+    if (rescanProduct && onUpdateProductScan) {
+      onUpdateProductScan(seller.id, rescanProduct.id, {
+        scanScore: scanResult.scanScore,
+        scanPassed: scanResult.scanPassed,
+        scanTxId: scanResult.scanTxId,
+        scanSummary: scanResult.scanSummary || `Product Face ID 掃描通過（${scanResult.scanScore} 分）`,
+        scanFaceThumbnails: scanResult.faceThumbnails || {},
+      });
+      setRescanProduct(null);
+      return;
+    }
+
     onCreateProduct(seller.id, {
       name: newProdName.trim(),
       categoryCode: newProdCat,
       productType: 'standard',
       price: Number(newProdPrice || 1000),
       description: newProdDesc.trim() || '賣家實拍建檔通過商品',
-      imageUrl: antiSpoofData?.coverUrl || Object.values(scanResult.faceThumbnails || {})[0] || '',
+      imageUrl: Object.values(scanResult.faceThumbnails || {})[0] || '',
       scanScore: scanResult.scanScore,
       scanPassed: scanResult.scanPassed,
-      scanTxId: scanResult.scanTxId || antiSpoofData?.txId,
-      forensicSha256: antiSpoofData?.sha256 || '',
-      scanSummary: `${scanResult.scanSummary}（APP 相機 GPS＋摩爾紋封存通過）`,
-      scanFaceThumbnails: scanResult.faceThumbnails || antiSpoofData?.captures || {},
+      scanTxId: scanResult.scanTxId,
+      scanSummary: scanResult.scanSummary || `Product Face ID 掃描通過（${scanResult.scanScore} 分）`,
+      scanFaceThumbnails: scanResult.faceThumbnails || {},
     });
     setShowAddProduct(false);
     setNewProdName('');
     setNewProdDesc('');
-    setAntiSpoofData(null);
   };
 
   const tabs = [
@@ -805,29 +792,17 @@ export default function SellerCenter({
               className="bg-white rounded-2xl border-2 border-sky-200 p-5 space-y-3 shadow-sm"
             >
               <div className="text-sm font-bold text-sky-900">
-                新增商品（送出後強制開啟 Product Face ID 實拍掃描，真實得分 ≥ 60 分才准予上架）
+                新增商品（直接開啟原始 Product Face ID 6 面 OpenCV 掃描器，真實得分 ≥ 60 分即時回傳後台並上架）
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <input
                   type="text"
                   value={newProdName}
                   onChange={(e) => setNewProdName(e.target.value)}
-                  placeholder="商品名稱（例如 iPhone 15）"
+                  placeholder="商品名稱／型號（例如 iPhone 15）"
                   className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
                   required
                 />
-                <select
-                  value={newProdType}
-                  onChange={(e) => {
-                    setNewProdType(e.target.value);
-                    setAntiSpoofData(null);
-                  }}
-                  className="px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold text-sky-900 bg-sky-50"
-                >
-                  <option value="standard">標準品牌新品（6面 Product Face ID）</option>
-                  <option value="handmade">手作／原創商品（專屬 3 視角檢驗）</option>
-                  <option value="secondhand">二手／非標準品（專屬 3 視角檢驗）</option>
-                </select>
                 <select
                   value={newProdCat}
                   onChange={(e) => setNewProdCat(e.target.value)}
@@ -859,23 +834,15 @@ export default function SellerCenter({
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
               />
 
-              {/* Strictly block album file upload — enforce App-only AntiSpoof Live Camera */}
-              <AntiSpoofCameraCapture
-                sellerId={seller.id}
-                productName={newProdName}
-                categoryCode={newProdCat}
-                productType={newProdType}
-                onCaptured={(data) => setAntiSpoofData(data)}
-              />
-
-              <div className="flex items-center justify-end gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <span className="text-xs text-slate-500">
+                  點擊右側按鈕將直接啟動您原本的 Product Face ID 6 面實拍掃描系統，掃描完成後會自動將真實評分寫入後台與賣場 10% 動態評分。
+                </span>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0"
                 >
-                  {newProdType === 'standard'
-                    ? '開啟 Product Face ID 6 面實拍掃描並上架 →'
-                    : '完成手作／二手專屬防偽檢驗並上架 →'}
+                  📸 開啟 Product Face ID 掃描器並上架 →
                 </button>
               </div>
             </form>
@@ -896,13 +863,25 @@ export default function SellerCenter({
                     <div className="text-emerald-700 font-semibold">
                       ✅ 掃描評分：{p.scanScore} 分（基準報告 {p.scanTxId}）
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onViewProductReport(p.id)}
-                      className="mt-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold"
-                    >
-                      查看商品頁與三段式評論報告 →
-                    </button>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onViewProductReport(p.id)}
+                        className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold"
+                      >
+                        查看商品頁與三段式評論報告 →
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRescanProduct(p);
+                          setShowScannerModal(true);
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900 font-semibold"
+                      >
+                        📸 重新開啟原始掃描器更新評分
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -1136,10 +1115,13 @@ export default function SellerCenter({
       {showScannerModal && (
         <ProductScannerModal
           mode="SELLER"
-          productName={newProdName}
-          categoryCode={newProdCat}
+          productName={rescanProduct ? rescanProduct.name : newProdName}
+          categoryCode={rescanProduct ? rescanProduct.categoryCode : newProdCat}
           onScanComplete={handleScanCompletedForListing}
-          onClose={() => setShowScannerModal(false)}
+          onClose={() => {
+            setShowScannerModal(false);
+            setRescanProduct(null);
+          }}
         />
       )}
     </div>

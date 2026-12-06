@@ -192,6 +192,18 @@ export async function fetchBackendCrawlLogs() {
   }
 }
 
+export async function fetchBackendScanHistory() {
+  if (!INTEGRATION_FLAGS.hasPythonApi) return [];
+  try {
+    const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/scan-history`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data.logs) ? data.logs : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function runBackendSettlement(payload) {
   if (!INTEGRATION_FLAGS.hasPythonApi) {
     return null;

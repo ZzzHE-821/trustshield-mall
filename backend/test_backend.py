@@ -86,6 +86,20 @@ def main():
     })
     assert match_res['status'] == 'ok' and '背面' in match_res['faces'], match_res
 
+    save_res = scanner_api.api_save_scan({
+        'transaction_id': 'TX_SCAN_HIST_TEST',
+        'product_info': {'category_code': 'cell phone', 'declared_model': 'TestPhone'},
+        'authenticity_and_completeness': {
+            'overall_completeness_score': 92,
+            'same_product_verified': True,
+            'stage2_global_summary': 'Product Face ID 測試通過',
+            'six_face_inspection_log': {'背面': {'final_face_score': 92}},
+        },
+    })
+    assert save_res['status'] == 'ok' and save_res['scan_score'] == 92 and save_res['passed'] is True and save_res['dynamic_ten_percent_delta'] == 10, save_res
+    hist = scanner_api.api_scan_history()
+    assert hist['status'] == 'ok' and any(h.get('transaction_id') == 'TX_SCAN_HIST_TEST' and h.get('scan_score') == 92 for h in hist['logs']), hist
+
     print('Step 5: verify_cert', flush=True)
     # 5. Multi-track source certificate verification (offline parsers, regex/checksum gates & queues)
     import cert_verifier

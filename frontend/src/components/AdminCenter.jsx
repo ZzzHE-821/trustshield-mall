@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Scale, FileCheck, Landmark, BookOpen, ShieldAlert, Cpu, Clock, RotateCcw, Globe, Search, Network } from 'lucide-react';
 import { INTEGRATION_FLAGS, ENV, setCustomPythonApiUrl } from '../config/env.js';
-import { fetchBackendCrawlLogs } from '../engines/apiClient.js';
+import { fetchBackendCrawlLogs, fetchBackendScanHistory } from '../engines/apiClient.js';
 import { runInternalStoreNlpAudit } from '../engines/nlpComplianceEngine.js';
 import { evaluateYellowAppealEvidence } from '../engines/yellowAppealEngine.js';
 import AntiFraudGraphPanel from './AntiFraudGraphPanel.jsx';
@@ -39,6 +39,7 @@ export default function AdminCenter({
   const [crawlingNow, setCrawlingNow] = useState(false);
   const [crawlSummary, setCrawlSummary] = useState('');
   const [backendLogs, setBackendLogs] = useState([]);
+  const [scanLogs, setScanLogs] = useState([]);
   const [siteNlpAuditResults, setSiteNlpAuditResults] = useState([]);
   const [customApiInput, setCustomApiInput] = useState(ENV.PYTHON_API_URL || '');
 
@@ -47,6 +48,9 @@ export default function AdminCenter({
   useEffect(() => {
     if (adminTab === 'crawler') {
       fetchBackendCrawlLogs().then(setBackendLogs);
+    }
+    if (adminTab === 'system') {
+      fetchBackendScanHistory().then(setScanLogs);
     }
   }, [adminTab]);
 
@@ -693,6 +697,80 @@ export default function AdminCenter({
         <div className="space-y-5">
           {/* Settlement Scheduler */}
           <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">
+                📸 Product Face ID 掃描評分回傳紀錄（後端即時接收並計入賣家 10% 信用加分）
+              </h3>
+              <button
+                type="button"
+                onClick={() => fetchBackendScanHistory().then(setScanLogs)}
+                className="px-3 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 font-semibold text-slate-700"
+              >
+                重新讀取掃描紀錄
+              </button>
+            </div>
+            {scanLogs.length > 0 && (
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="bg-slate-100 text-slate-700">
+                    <tr>
+                      <th className="px-3 py-2">時間 / 報告 ID</th>
+                      <th className="px-3 py-2">模式 / 商品</th>
+                      <th className="px-3 py-2 text-center">掃描總分</th>
+                      <th className="px-3 py-2 text-center">後台 10% 加分</th>
+                      <th className="px-3 py-2">後端驗證摘要</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {scanLogs.slice(0, 12).map((log, i) => (
+                      <tr key={log.transaction_id || i}>
+                        <td className="px-3 py-2 font-mono text-slate-600">
+                          <div>{(log.saved_at || '').slice(0, 19).replace('T', ' ')}</div>
+                          <div className="text-[10px] text-slate-400">{log.transaction_id}</div>
+                        </td>
+                        <td className="px-3 py-2">
+                          <span className="font-bold text-slate-900">[{log.operation_mode}]</span> {log.model}
+                        </td>
+                        <td className="px-3 py-2 text-center font-mono font-bold text-sky-700">
+                          {log.scan_score ?? '--'} 分
+                        </td>
+                        <td className="px-3 py-2 text-center font-mono font-bold text-emerald-700">
+                          +{log.dynamic_ten_percent_delta ?? 0} 分
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">{log.summary}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {(products || []).map((p) => {
+                const sc = p.scanScore;
+                const creditEntry = sellerCreditMap[p.sellerId]?.auditEntries?.find(
+                  (a) => a.ruleCode === 'PRODUCT_SCAN_10PCT'
+                );
+                return (
+                  <div key={p.id} className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-800 truncate">{p.name}</div>
+                      <div className="text-[10px] text-slate-500 font-mono truncate">{p.scanTxId || '未掃描'}</div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className={`font-mono font-bold ${p.scanPassed ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        {sc ?? '--'} 分
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        {creditEntry ? `10% 欄 +${creditEntry.effectiveDelta} 分` : '未計入'}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 text-xs">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
               <Clock className="w-4 h-4 text-sky-600" /> 動態圈存極速撥款與 T+15 自動結算排程
             </h3>
@@ -774,6 +852,80 @@ export default function AdminCenter({
                   {INTEGRATION_FLAGS.hasCloudinary ? '✅ 已啟用雲端儲存' : '⚠️ 本地預覽模式'}
                 </div>
               </div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">
+                📸 Product Face ID 掃描評分回傳紀錄（後端即時接收並計入賣家 10% 信用加分）
+              </h3>
+              <button
+                type="button"
+                onClick={() => fetchBackendScanHistory().then(setScanLogs)}
+                className="px-3 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 font-semibold text-slate-700"
+              >
+                重新讀取掃描紀錄
+              </button>
+            </div>
+            {scanLogs.length > 0 && (
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="bg-slate-100 text-slate-700">
+                    <tr>
+                      <th className="px-3 py-2">時間 / 報告 ID</th>
+                      <th className="px-3 py-2">模式 / 商品</th>
+                      <th className="px-3 py-2 text-center">掃描總分</th>
+                      <th className="px-3 py-2 text-center">後台 10% 加分</th>
+                      <th className="px-3 py-2">後端驗證摘要</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {scanLogs.slice(0, 12).map((log, i) => (
+                      <tr key={log.transaction_id || i}>
+                        <td className="px-3 py-2 font-mono text-slate-600">
+                          <div>{(log.saved_at || '').slice(0, 19).replace('T', ' ')}</div>
+                          <div className="text-[10px] text-slate-400">{log.transaction_id}</div>
+                        </td>
+                        <td className="px-3 py-2">
+                          <span className="font-bold text-slate-900">[{log.operation_mode}]</span> {log.model}
+                        </td>
+                        <td className="px-3 py-2 text-center font-mono font-bold text-sky-700">
+                          {log.scan_score ?? '--'} 分
+                        </td>
+                        <td className="px-3 py-2 text-center font-mono font-bold text-emerald-700">
+                          +{log.dynamic_ten_percent_delta ?? 0} 分
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">{log.summary}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {(products || []).map((p) => {
+                const sc = p.scanScore;
+                const creditEntry = sellerCreditMap[p.sellerId]?.auditEntries?.find(
+                  (a) => a.ruleCode === 'PRODUCT_SCAN_10PCT'
+                );
+                return (
+                  <div key={p.id} className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-800 truncate">{p.name}</div>
+                      <div className="text-[10px] text-slate-500 font-mono truncate">{p.scanTxId || '未掃描'}</div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className={`font-mono font-bold ${p.scanPassed ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        {sc ?? '--'} 分
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        {creditEntry ? `10% 欄 +${creditEntry.effectiveDelta} 分` : '未計入'}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 

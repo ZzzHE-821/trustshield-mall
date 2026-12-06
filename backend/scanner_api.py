@@ -49,6 +49,7 @@ except Exception:
 SCANNER_HTML_PATH = os.path.join(BASE_DIR, 'scanner_ui', 'index.html')
 REPORTS_DIR = os.path.join(BASE_DIR, 'seller_reports')
 CRAWL_HISTORY_PATH = os.path.join(BASE_DIR, 'crawl_history.json')
+SCAN_HISTORY_PATH = os.path.join(BASE_DIR, 'scan_history.json')
 APP_STATE_PATH = os.path.join(BASE_DIR, 'app_state.json')
 os.makedirs(REPORTS_DIR, exist_ok=True)
 
@@ -172,6 +173,25 @@ def api_analyze_six_face_match(payload: Dict[str, Any]):
     return analyze_six_face_images(payload)
 
 
+def _load_scan_history() -> List[Dict[str, Any]]:
+    if not os.path.isfile(SCAN_HISTORY_PATH):
+        return []
+    try:
+        with open(SCAN_HISTORY_PATH, 'r', encoding='utf-8') as f:
+            logs = json.load(f)
+        return logs if isinstance(logs, list) else []
+    except Exception:
+        return []
+
+
+def _append_scan_history(entry: Dict[str, Any]):
+    history = _load_scan_history()
+    history.insert(0, entry)
+    history = history[:100]
+    with open(SCAN_HISTORY_PATH, 'w', encoding='utf-8') as f:
+        json.dump(history, f, ensure_ascii=False, indent=2)
+
+
 @app.post('/api/save_scan')
 def api_save_scan(payload: Dict[str, Any]):
     report_file = os.path.join(BASE_DIR, 'scan_report.json')
@@ -181,7 +201,31 @@ def api_save_scan(payload: Dict[str, Any]):
     tx_id = re.sub(r'[^A-Za-z0-9_-]', '_', str(payload.get('transaction_id') or f'TX_{int(time.time())}'))[:100]
     with open(os.path.join(REPORTS_DIR, tx_id + '.json'), 'w', encoding='utf-8') as rf:
         json.dump(payload, rf, ensure_ascii=False)
-    return {'status': 'ok', 'saved_file': 'scan_report.json', 'transaction_id': tx_id}
+
+    summary = summarize_six_face_result(payload)
+    pinfo = payload.get('product_info') or {}
+    _append_scan_history({
+        'transaction_id': tx_id,
+        'operation_mode': 'SELLER',
+        'model': pinfo.get('declared_model') or pinfo.get('product_name') or '商品',
+        'category': pinfo.get('category_code') or 'other',
+        'scan_score': summary['overall_completeness_score'],
+        'passed': summary['passed_threshold'],
+        'same_product_verified': summary['same_product_verified'],
+        'dynamic_ten_percent_delta': summary['dynamic_ten_percent_delta'],
+        'summary': summary['summary'],
+        'saved_at': datetime.now(timezone.utc).isoformat(),
+    })
+    return {
+        'status': 'ok',
+        'saved_file': 'scan_report.json',
+        'transaction_id': tx_id,
+        'scan_score': summary['overall_completeness_score'],
+        'passed': summary['passed_threshold'],
+        'same_product_verified': summary['same_product_verified'],
+        'dynamic_ten_percent_delta': summary['dynamic_ten_percent_delta'],
+        'summary': summary['summary'],
+    }
 
 
 @app.post('/api/verify_buyer_scan')
@@ -189,7 +233,35 @@ def api_verify_buyer_scan(payload: Dict[str, Any]):
     buyer_file = os.path.join(BASE_DIR, 'buyer_verification_report.json')
     with open(buyer_file, 'w', encoding='utf-8') as rf:
         json.dump(payload, rf, ensure_ascii=False, indent=2)
-    return {'status': 'ok', 'saved_file': 'buyer_verification_report.json'}
+
+    tx_id = re.sub(r'[^A-Za-z0-9_-]', '_', str(payload.get('transaction_id') or f'BUY_{int(time.time())}'))[:100]
+    summary = summarize_six_face_result(payload)
+    pinfo = payload.get('product_info') or {}
+    _append_scan_history({
+        'transaction_id': tx_id,
+        'operation_mode': 'BUYER',
+        'model': pinfo.get('declared_model') or pinfo.get('product_name') or '開箱驗貨',
+        'category': pinfo.get('category_code') or 'other',
+        'scan_score': summary['overall_completeness_score'],
+        'passed': summary['passed_threshold'],
+        'same_product_verified': summary['same_product_verified'],
+        'dynamic_ten_percent_delta': summary['dynamic_ten_percent_delta'],
+        'summary': summary['summary'],
+        'saved_at': datetime.now(timezone.utc).isoformat(),
+    })
+    return {
+        'status': 'ok',
+        'saved_file': 'buyer_verification_report.json',
+        'transaction_id': tx_id,
+        'scan_score': summary['overall_completeness_score'],
+        'passed': summary['passed_threshold'],
+        'same_product_verified': summary['same_product_verified'],
+    }
+
+
+@app.get('/api/scan-history')
+def api_scan_history():
+    return {'status': 'ok', 'logs': _load_scan_history()}
 
 
 @app.get('/api/get_seller_baseline')

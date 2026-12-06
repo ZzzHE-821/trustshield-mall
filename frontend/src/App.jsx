@@ -1355,7 +1355,31 @@ export default function App() {
       opinions: [],
     };
     setState((prev) => ({ ...prev, products: [newProd, ...prev.products] }));
-    showToast(`✅ 商品「${prodData.name}」已通過 Product Face ID 掃描並上架！`);
+    showToast(`✅ 商品「${prodData.name}」已通過 Product Face ID 掃描（${prodData.scanScore} 分）並寫入後台評分！`);
+  };
+
+  const handleUpdateProductScan = (sellerId, productId, scanData) => {
+    setState((prev) => ({
+      ...prev,
+      products: prev.products.map((p) =>
+        p.id === productId && p.sellerId === sellerId
+          ? {
+              ...p,
+              scanScore: scanData.scanScore,
+              scanPassed: scanData.scanPassed,
+              scanTxId: scanData.scanTxId || p.scanTxId,
+              scanSummary: scanData.scanSummary || p.scanSummary,
+              imageUrl:
+                Object.values(scanData.scanFaceThumbnails || {})[0] || p.imageUrl,
+              scanFaceThumbnails:
+                Object.keys(scanData.scanFaceThumbnails || {}).length > 0
+                  ? scanData.scanFaceThumbnails
+                  : p.scanFaceThumbnails,
+            }
+          : p
+      ),
+    }));
+    showToast(`✅ 已從 Product Face ID 更新真實評分（${scanData.scanScore} 分）並同步重算賣家 10% 信用加分！`);
   };
 
   const handleSubmitCert = (sellerId, { certType, certNumber, imageBase64, apiResult }) => {
@@ -1754,6 +1778,7 @@ export default function App() {
           onViewProductReport={(pid) => setSelectedProductId(pid)}
           onCompleteKyc={handleCompleteKyc}
           onCreateProduct={handleCreateProduct}
+          onUpdateProductScan={handleUpdateProductScan}
           onShipOrder={handleShipOrder}
           onMarkDelivered={handleMarkDelivered}
           onSubmitCert={handleSubmitCert}

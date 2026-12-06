@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { X, Camera, AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
-import { ENV, INTEGRATION_FLAGS } from '../config/env.js';
+import { ENV, INTEGRATION_FLAGS, setCustomPythonApiUrl } from '../config/env.js';
 import { checkScannerHealth, submitProductScanGate } from '../engines/apiClient.js';
 
 /**
@@ -20,6 +20,7 @@ export default function ProductScannerModal({
   const [checking, setChecking] = useState(true);
   const [manualTxId, setManualTxId] = useState(sellerTxId || '');
   const [statusMsg, setStatusMsg] = useState('');
+  const [apiUrlInput, setApiUrlInput] = useState(ENV.PYTHON_API_URL || 'http://127.0.0.1:8000');
 
   const runHealthCheck = useCallback(() => {
     setChecking(true);
@@ -50,17 +51,41 @@ export default function ProductScannerModal({
       const payload = event.data.payload;
       if (!payload) return;
 
-      const score = payload?.authenticity_and_completeness?.overall_completeness_score ?? null;
-      const sameVerified = Boolean(payload?.authenticity_and_completeness?.same_product_verified);
+      let score = payload?.authenticity_and_completeness?.overall_completeness_score ?? null;
+      let sameVerified = Boolean(payload?.authenticity_and_completeness?.same_product_verified);
       const txId = payload?.transaction_id || '';
-      const summary = payload?.authenticity_and_completeness?.stage2_global_summary || '';
-      const passed = score !== null && score >= 60 && sameVerified;
+      let summary = payload?.authenticity_and_completeness?.stage2_global_summary || '';
+      let passed = score !== null && score >= 60 && sameVerified;
+      let dynamicTenPercentDelta =
+        score !== null && passed ? (score >= 85 ? 10 : Math.max(6, Math.min(10, Math.round((score / 100) * 10)))) : 0;
+
+      if (txId && INTEGRATION_FLAGS.hasPythonApi) {
+        try {
+          const gateRes = await submitProductScanGate({
+            transaction_id: txId,
+            product_name: productName,
+            category_code: categoryCode,
+          });
+          if (gateRes && gateRes.scan_score !== null && gateRes.scan_score !== undefined) {
+            score = gateRes.scan_score;
+            passed = Boolean(gateRes.passed);
+            sameVerified = Boolean(gateRes.same_product_verified ?? sameVerified);
+            dynamicTenPercentDelta = Number(gateRes.dynamic_ten_percent_delta ?? dynamicTenPercentDelta);
+            if (Array.isArray(gateRes.reasons) && gateRes.reasons.length > 0) {
+              summary = gateRes.reasons.join('；');
+            }
+          }
+        } catch {
+          // Fallback cleanly to postMessage payload if gate confirmation is temporarily unavailable
+        }
+      }
 
       onScanComplete({
         scanScore: score,
         scanPassed: passed,
         scanTxId: txId,
         scanSummary: summary,
+        dynamicTenPercentDelta,
         faceThumbnails: extractFaceThumbnails(payload),
         rawReport: payload,
       });
@@ -184,6 +209,25 @@ export default function ProductScannerModal({
                 <div>
                   確認 <code className="bg-slate-200 px-1 rounded">frontend/.env.local</code> 內有{' '}
                   <code className="bg-slate-200 px-1 rounded">VITE_PYTHON_API_URL=http://127.0.0.1:8000</code>
+                </div>
+                <div className="flex items-center gap-1.5 pt-1">
+                  <input
+                    type="text"
+                    value={apiUrlInput}
+                    onChange={(e) => setApiUrlInput(e.target.value)}
+                    placeholder="http://127.0.0.1:8000"
+                    className="flex-1 px-2.5 py-1.5 rounded border border-slate-300 bg-white font-mono text-xs text-slate-800"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomPythonApiUrl(apiUrlInput);
+                      window.location.reload();
+                    }}
+                    className="px-3 py-1.5 rounded bg-slate-900 hover:bg-slate-800 text-white font-bold shrink-0"
+                  >
+                    連線掃描後端
+                  </button>
                 </div>
               </div>
 
