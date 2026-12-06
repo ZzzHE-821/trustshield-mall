@@ -150,7 +150,7 @@ BUYING_ADVICE_TITLE_RE = re.compile(
     r'(預算|換機建議|選哪|哪台好|求推薦|怎麼選|該買|要買哪|等\s*1[78]|再等等|降價|特價|優惠碼|折價|出清|二手價|徵收|收購|如何選|請教|有沒有改|如何設定|怎麼用)'
 )
 BUYING_ADVICE_BODY_RE = re.compile(
-    r'(預算範圍|考慮機種|使用需求|請教各位|大家會選誰|幫挑|求推薦|哪裡買最便宜|該不該等|要買哪一台)'
+    r'(預算範圍|考慮機種|使用需求|請教各位|大家會選誰|幫挑|求推薦|哪裡買最便宜|該不該等|要買哪一台|在物色|提供一下經驗|求心得|有推薦的嗎|給些建議|給點建議)'
 )
 PUSH_CHATTER_RE = re.compile(
     r'(等\s*1[78]|直上|捏上|不如不要換|不如買|都不要買|建議買|買不起|去買|別買|不要買|坐等|觀望|再等等|版規|檢舉|水桶|已站內|推一個|幫推|卡一個|同問|借串問|求連結|盤子|業配|葉配|笑死)'
@@ -177,11 +177,106 @@ EXPERIENCE_CUES = (
 
 _FILLER_SENTENCE_RE = re.compile(
     r'^(如題|大家好|各位好|謝謝大家|感謝收看|手機排版|請問各位|Sent from|https?://)'
-    r'|(系統需求|軟體授權協議|NCC標誌|儲存容量計算說明|廣色域|對比度|像素密度)',
+    r'|(系統需求|軟體授權協議|NCC標誌|儲存容量計算說明|廣色域|對比度|像素密度'
+    r'|細縫是|麥克風/聽筒|TrueDepth|最高更新頻率|10Gbps|ProRes|外接USB-C|儲存裝置'
+    r'|截圖作為紀錄|完工後檢查|拋磚引玉|就不分享|泛光照明|原深感測|降低更新頻率|螢幕解析度'
+    r'|萬像素|光學影像穩定|感光元件位移|mm、F\d)',
     re.IGNORECASE,
 )
 
 _SPEC_SHEET_RE = re.compile(r'(系統需求|軟體授權協議|NCC標誌|儲存容量計算說明)')
+
+SEVERE_NEG_KW = (
+    '假貨', '仿冒', '空包彈', '不能用', '故障', '斷電', '詐騙', '破損', '不給退', '推諉', '螢幕破',
+    '災情', '起火', '召回', '不符', '不符合', '寄錯', '送錯', '給錯', '貨不對板',
+    '掉包', '調包', '缺件', '少寄', '漏寄', '少件', '瑕疵', '壞掉', '壞了', '裂開', '碎掉',
+    '二手', '翻新', '拆封過', '已拆封', '不理人', '已讀不回', '封鎖', '騙人', '欺騙', '盜版', '山寨',
+    '鼓包', '膨脹', '撐開', '過熱', '發燙', '燙手', '烙賽', '拉垮', '死機', '當機', '閃退', '黑屏',
+    '綠線', '烙印', '進水', '漏水', '掉漆', '刮傷', '刮嘴', '生鏽', '發霉', '斷裂', '脫膠', '失靈',
+    '沒反應', '充不進', '無法充電', '無法開機', '悲劇',
+)
+MILD_NEG_KW = (
+    '色差', '偏慢', '普通', '小刮痕', '不太滿意', '不好', '很差', '超雷', '失望', '微卡',
+    '缺點', '變貴', '漲價', '不推', '不推薦', '不滿意', '不舒服', '偏貴', '太貴', '粗糙',
+    '有待加強', '落差', '偏小', '偏大', '難用', '退貨', '退錢', '很慢', '等很久', '態度差',
+    '敷衍', '糟糕', '踩雷', '超爛', '很爛',
+    '耗電', '很耗電', '掉電', '噴電', '不夠用', '不是很夠', '不太夠', '續航差', '續航普', '續航爛',
+    '會發熱', '容易發熱', '明顯發熱', '有點發熱', '發熱嚴重', '超發熱', '微熱', '挑充電頭', '挑線',
+    '卡頓', '會卡', '偏重', '太重', '容易刮', '易刮', '不好用', '不順', '不好按', '偏暗',
+    '耀光', '鬼影', '收訊差', '斷線', '連線不穩', '雜音', '底噪', '偏吵', '超慢', '不準', '不一定準',
+    '沒附', '沒有附', '要另買', '要另外買', '可惜', '不好看', '太燙', '會燙', '會熱',
+)
+MISMATCH_DIFF_RE = re.compile(r'(?:與|跟|和|比)?(?:圖片|照片|實際|實品|賣場|預期|想像|原本).{0,6}不一樣|不一樣的商品')
+COMPARATIVE_NEG_RE = re.compile(r'(比.{1,8}差|表現.{0,8}差|不如.{1,8}好|明顯.{0,8}不夠)')
+NON_FAULT_NORMALIZATION_RE = re.compile(
+    r'(?:無瑕疵|沒瑕疵|沒有瑕疵|不會卡|不卡|無刮痕|沒有刮痕|無掉漆|不掉漆|不會漏水|沒漏水'
+    r'|超慢動作|行進水|光學影像穩定|影像穩定|不會比[^，。]{1,8}差|發熱也?很?ok|發熱沒啥差|發熱控制)',
+    re.IGNORECASE,
+)
+
+
+def _normalize_for_sentiment(text: str) -> str:
+    """Strip negated defect phrases and technical nouns (e.g. 超慢動作/行進水/沒瑕疵) before matching negative cues."""
+    return NON_FAULT_NORMALIZATION_RE.sub(' ', text or '')
+
+
+POS_KW = (
+    '正品', '質感', '出貨快', '包裝完整', '推薦', '穩定', '安心', '不錯', '好用', '極佳',
+    '優質', '相符', '一致', '符合', '滿意', '喜歡', '超棒', '很棒', '很讚', '超讚',
+    '實用', '划算', '物超所值', '快速', '用心', '親切', '專業', '回購', '值得', '好評',
+    '完美', '無瑕疵', '沒瑕疵', '不會卡', '順暢', '超快', '輕巧', '好握', '流暢', '很穩', '很好', '好穿',
+    '好喝', '漂亮', '亮麗', '清晰', '安靜', '省電', '耐用', '沒有刮痕', '無刮痕',
+    '很順', '超順', '大推', '很推', '真推', '激推', '發熱也很OK',
+)
+
+QUESTION_ONLY_RE = re.compile(
+    r'([嗎呢？?]\s*$|請問|有沒有|會消失嗎|值得嗎|推薦嗎|好不好用|有人遇過嗎|該買嗎|能用嗎|會不會|怎麼試得出)'
+)
+INSURANCE_CHATTER_RE = re.compile(
+    r'(AC\+|Apple\s*Care|保險|保底|台灣人習慣|換不到|官網買|蝦皮買|通訊行|分期|折扣|刷卡|回饋|零利率|免運)',
+    re.IGNORECASE,
+)
+INSURANCE_HYPOTHETICAL_RE = re.compile(r'(還防|防止|預防|以免|預期要|保底|怕手殘|貴\d+)')
+HARDWARE_DEFECT_ESCAPE_RE = re.compile(
+    r'(鼓包|膨脹|撐開|過熱|發燙|耗電|掉電|不是很夠|不太夠|掉漆|漏水|瑕疵|壞掉|死機|當機|閃退|綠線|烙印|烙賽|挑充電頭|刮傷|失靈|進水|斷電|不準|不一定準)'
+)
+OTHER_MODEL_RE = re.compile(
+    r'(fold\s*\d|s2[345]\s*(ultra|edge|\+)?|25\s*edge|17\s*pm|17\s*pro|16\s*pm|16\s*pro|pixel\s*\d|三星|windows|oppo|vivo|小米|華碩)',
+    re.IGNORECASE,
+)
+
+
+def _has_evaluative_sentiment(text: str) -> bool:
+    """Return True only when text contains explicit positive/negative product evaluation cues."""
+    t = (text or '').strip()
+    if not t:
+        return False
+    if SARCASM_POSITIVE_PATTERN.search(t):
+        return False
+    if LOGISTICS_FAULT_PATTERN.search(t) and not PRODUCT_DEFECT_ESCAPE_PATTERN.search(t):
+        return False
+    norm = _normalize_for_sentiment(t)
+    return bool(
+        WRONG_ITEM_PATTERN.search(t)
+        or MISMATCH_DIFF_RE.search(norm)
+        or PRODUCT_ISSUE_PATTERN.search(norm)
+        or COMPARATIVE_NEG_RE.search(norm)
+        or any(k in norm for k in SEVERE_NEG_KW)
+        or any(k in norm for k in MILD_NEG_KW)
+        or any(k in t for k in POS_KW)
+    )
+
+
+def _mentions_target_token(text: str, keyword: str) -> bool:
+    """Check whether text explicitly mentions a core token or numeric model alias of keyword."""
+    lower = (text or '').lower()
+    tokens = _extract_core_tokens(keyword)
+    if not tokens:
+        return True
+    if any(tok.lower() in lower for tok in tokens):
+        return True
+    num_tokens = [tok for tok in tokens if tok.isdigit() and len(tok) >= 2]
+    return any(re.search(rf'(?<![0-9]){re.escape(num)}(?:p|pm|pro|plus)?(?![0-9])', lower) for num in num_tokens)
 
 
 def evaluate_product_review_relevance(
@@ -228,9 +323,13 @@ def evaluate_product_review_relevance(
         if _SPEC_SHEET_RE.search(body) and exp_hits < 2:
             return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '包裝規格與法規複製貼上（非實際用後評價）'}
 
-        is_review = len(matched_aspects) >= 1 and (has_review_tag or (exp_hits >= 1 and aspect_kw_hits >= 2))
+        is_review = (
+            len(matched_aspects) >= 1
+            and (has_review_tag or (exp_hits >= 1 and aspect_kw_hits >= 2))
+            and _has_evaluative_sentiment(body)
+        )
         if not is_review:
-            return {'is_review': False, 'aspects': matched_aspects, 'relevance_score': 0, 'reason': '缺乏具體商品品質面向與實測心得'}
+            return {'is_review': False, 'aspects': matched_aspects, 'relevance_score': 0, 'reason': '缺乏具體商品好壞評價與實測結論'}
 
         score = len(matched_aspects) * 3 + exp_hits * 2 + aspect_kw_hits + (5 if has_review_tag else 0)
         return {
@@ -246,12 +345,24 @@ def evaluate_product_review_relevance(
     if clean_len < 10:
         return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '推文過短或僅貼網址，非具體商品評價'}
 
+    if QUESTION_ONLY_RE.search(no_url):
+        return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '提問／詢問推文，非商品實測評價'}
+
+    if INSURANCE_CHATTER_RE.search(no_url) and (INSURANCE_HYPOTHETICAL_RE.search(no_url) or not HARDWARE_DEFECT_ESCAPE_RE.search(no_url)):
+        return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '保險／AC+／購買管道閒聊，非商品本體評價'}
+
+    if OTHER_MODEL_RE.search(no_url) and not _mentions_target_token(no_url, keyword):
+        return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '討論其他競品機型，非目標商品評價'}
+
     ownership_cues = ('我用', '我買', '我的', '我這', '用起來', '實際用', '入手', '買了', '用了')
     has_ownership = any(c in no_url for c in ownership_cues)
     if PUSH_CHATTER_RE.search(no_url) and not (has_ownership and len(matched_aspects) >= 1):
         return {'is_review': False, 'aspects': [], 'relevance_score': 0, 'reason': '閒聊／觀望推文無實際使用評價'}
 
-    is_review = len(matched_aspects) >= 1 and (exp_hits >= 1 or aspect_kw_hits >= 2)
+    if not _has_evaluative_sentiment(no_url):
+        return {'is_review': False, 'aspects': matched_aspects, 'relevance_score': 0, 'reason': '僅為一般討論／陳述，未包含明確商品好壞評價'}
+
+    is_review = len(matched_aspects) >= 1 and (exp_hits >= 1 or aspect_kw_hits >= 2 or _has_evaluative_sentiment(no_url))
     if not is_review:
         return {'is_review': False, 'aspects': matched_aspects, 'relevance_score': 0, 'reason': '未提及具體商品使用體驗或品質細節'}
 
@@ -270,6 +381,7 @@ def summarize_product_review(
     aspects=None,
     comment_type: str = 'article_body',
     max_chars: int = 140,
+    keyword: str = '',
 ) -> str:
     """
     Create a grounded extractive summary focusing on concrete product-evaluation sentences
@@ -291,19 +403,26 @@ def summarize_product_review(
             continue
         if _FILLER_SENTENCE_RE.search(sent):
             continue
+        if QUESTION_ONLY_RE.search(sent):
+            continue
+        if INSURANCE_CHATTER_RE.search(sent) and not HARDWARE_DEFECT_ESCAPE_RE.search(sent):
+            continue
+        if keyword and OTHER_MODEL_RE.search(sent) and not _mentions_target_token(sent, keyword):
+            continue
         a_hits = sum(1 for kw in aspect_kws_flat if kw in sent)
         e_hits = sum(1 for cue in EXPERIENCE_CUES if cue in sent)
+        eval_bonus = 6 if _has_evaluative_sentiment(sent) else 0
         len_bonus = 1 if 10 <= len(sent) <= 85 else 0
-        sc = a_hits * 3 + e_hits * 2 + len_bonus
-        candidates.append((sc, idx, sent))
+        sc = a_hits * 3 + e_hits * 2 + eval_bonus + len_bonus
+        candidates.append((sc, idx, sent, eval_bonus > 0))
 
     if not candidates:
-        single = re.sub(r'\s+', ' ', cleaned).strip()
-        return single if len(single) <= max_chars else single[: max_chars - 1] + '…'
+        return ''
 
-    scored_pos = [c for c in candidates if c[0] > 0]
-    pool = scored_pos if scored_pos else candidates
-    top_picks = sorted(pool, key=lambda x: (-x[0], x[1]))[:3]
+    eval_pool = [c for c in candidates if c[3]]
+    if not eval_pool:
+        return ''
+    top_picks = sorted(eval_pool, key=lambda x: (-x[0], x[1]))[:3]
     top_picks.sort(key=lambda x: x[1])
 
     summary = '；'.join(item[2] for item in top_picks)
@@ -418,39 +537,56 @@ def _extract_ptt_verbatim(
     posted_at = meta_map.get('時間') or ''
 
     pushes = art_soup.select('div.push')
-    rel_main = evaluate_product_review_relevance(
-        verified_body, keyword, source_title=exact_title, comment_type='article_body'
-    )
-    if not rel_main['is_review']:
+    has_rev_title = any(tag in exact_title for tag in REVIEW_TITLE_TAGS)
+    if any(tag in exact_title for tag in NON_REVIEW_TITLE_TAGS) or (BUYING_ADVICE_TITLE_RE.search(exact_title) and not has_rev_title):
         if stats_out is not None:
             stats_out['filtered_irrelevant'] = stats_out.get('filtered_irrelevant', 0) + 1 + min(len(pushes), 40)
         return []
 
-    main_summary = summarize_product_review(
-        verified_body, source_title=exact_title, aspects=rel_main['aspects'], comment_type='article_body', max_chars=140
+    rel_main = evaluate_product_review_relevance(
+        verified_body, keyword, source_title=exact_title, comment_type='article_body'
     )
-
-    records = [{
-        'platform': 'PTT',
-        'url': art_url,
-        'source_title': exact_title,
-        'board': exact_board,
-        'comment_type': 'article_body',
-        'push_tag': None,
-        'floor': '主文',
-        'posted_at': posted_at,
-        'raw_text': main_summary or verified_body[:140],
-        'review_summary': main_summary or verified_body[:140],
-        'article_excerpt': verified_body[:1200],
-        'evaluated_aspects': rel_main['aspects'],
-        'relevance_reason': rel_main['reason'],
-        'is_product_review': True,
-        'crawler_schema_version': 2,
-        'has_verified_content': True,
-        'is_verbatim_scraped': True,
-        'rating': None,
-        'author': exact_author,
-    }]
+    records = []
+    if rel_main['is_review']:
+        main_summary = summarize_product_review(
+            verified_body,
+            source_title=exact_title,
+            aspects=rel_main['aspects'],
+            comment_type='article_body',
+            max_chars=140,
+            keyword=keyword,
+        )
+        if main_summary and _has_evaluative_sentiment(main_summary):
+            records.append({
+                'platform': 'PTT',
+                'url': art_url,
+                'source_title': exact_title,
+                'board': exact_board,
+                'comment_type': 'article_body',
+                'push_tag': None,
+                'floor': '主文',
+                'posted_at': posted_at,
+                'raw_text': main_summary,
+                'review_summary': main_summary,
+                'article_excerpt': verified_body[:1200],
+                'evaluated_aspects': rel_main['aspects'],
+                'relevance_reason': rel_main['reason'],
+                'is_product_review': True,
+                'crawler_schema_version': 3,
+                'has_verified_content': True,
+                'is_verbatim_scraped': True,
+                'rating': None,
+                'author': exact_author,
+            })
+        elif stats_out is not None:
+            stats_out['filtered_irrelevant'] = stats_out.get('filtered_irrelevant', 0) + 1
+    else:
+        if not has_rev_title:
+            if stats_out is not None:
+                stats_out['filtered_irrelevant'] = stats_out.get('filtered_irrelevant', 0) + 1 + min(len(pushes), 40)
+            return []
+        if stats_out is not None:
+            stats_out['filtered_irrelevant'] = stats_out.get('filtered_irrelevant', 0) + 1
 
     qualified_pushes = []
     for idx, push in enumerate(pushes[:40], start=1):
@@ -477,7 +613,7 @@ def _extract_ptt_verbatim(
         uid_txt = uid_el.get_text(strip=True) if uid_el else 'ptt_push'
         time_txt = time_el.get_text(strip=True) if time_el else ''
         push_summary = summarize_product_review(
-            c_text, source_title=exact_title, aspects=rel_push['aspects'], comment_type='push', max_chars=140
+            c_text, source_title=exact_title, aspects=rel_push['aspects'], comment_type='push', max_chars=140, keyword=keyword
         )
         qualified_pushes.append((
             rel_push['relevance_score'],
@@ -497,7 +633,7 @@ def _extract_ptt_verbatim(
                 'evaluated_aspects': rel_push['aspects'],
                 'relevance_reason': rel_push['reason'],
                 'is_product_review': True,
-                'crawler_schema_version': 2,
+                'crawler_schema_version': 3,
                 'has_verified_content': True,
                 'is_verbatim_scraped': True,
                 'rating': None,
@@ -551,7 +687,7 @@ def _extract_mobile01_verbatim(
         return []
 
     main_summary = summarize_product_review(
-        verified_body, source_title=exact_title, aspects=rel_main['aspects'], comment_type='article_body', max_chars=140
+        verified_body, source_title=exact_title, aspects=rel_main['aspects'], comment_type='article_body', max_chars=140, keyword=keyword
     )
 
     floor_blocks = soup.select('div.l-publish, article.u-gapBottom--max')
@@ -571,29 +707,32 @@ def _extract_mobile01_verbatim(
 
             if idx == 1:
                 f_summary = summarize_product_review(
-                    text_val, source_title=exact_title, aspects=rel_main['aspects'], comment_type='article_body', max_chars=140
+                    text_val, source_title=exact_title, aspects=rel_main['aspects'], comment_type='article_body', max_chars=140, keyword=keyword
                 )
-                records.append({
-                    'platform': 'Mobile01',
-                    'url': url,
-                    'source_title': exact_title,
-                    'board': 'Mobile01',
-                    'comment_type': 'article_body',
-                    'push_tag': None,
-                    'floor': '1F',
-                    'posted_at': time_txt,
-                    'raw_text': f_summary or text_val[:140],
-                    'review_summary': f_summary or text_val[:140],
-                    'article_excerpt': text_val[:1200],
-                    'evaluated_aspects': rel_main['aspects'],
-                    'relevance_reason': rel_main['reason'],
-                    'is_product_review': True,
-                    'crawler_schema_version': 2,
-                    'has_verified_content': True,
-                    'is_verbatim_scraped': True,
-                    'rating': None,
-                    'author': author_txt,
-                })
+                if f_summary and _has_evaluative_sentiment(f_summary):
+                    records.append({
+                        'platform': 'Mobile01',
+                        'url': url,
+                        'source_title': exact_title,
+                        'board': 'Mobile01',
+                        'comment_type': 'article_body',
+                        'push_tag': None,
+                        'floor': '1F',
+                        'posted_at': time_txt,
+                        'raw_text': f_summary,
+                        'review_summary': f_summary,
+                        'article_excerpt': text_val[:1200],
+                        'evaluated_aspects': rel_main['aspects'],
+                        'relevance_reason': rel_main['reason'],
+                        'is_product_review': True,
+                        'crawler_schema_version': 3,
+                        'has_verified_content': True,
+                        'is_verbatim_scraped': True,
+                        'rating': None,
+                        'author': author_txt,
+                    })
+                elif stats_out is not None:
+                    stats_out['filtered_irrelevant'] = stats_out.get('filtered_irrelevant', 0) + 1
             else:
                 rel_rep = evaluate_product_review_relevance(
                     text_val, keyword, source_title=exact_title, comment_type='reply'
@@ -603,7 +742,7 @@ def _extract_mobile01_verbatim(
                         stats_out['filtered_irrelevant'] = stats_out.get('filtered_irrelevant', 0) + 1
                     continue
                 rep_summary = summarize_product_review(
-                    text_val, source_title=exact_title, aspects=rel_rep['aspects'], comment_type='reply', max_chars=140
+                    text_val, source_title=exact_title, aspects=rel_rep['aspects'], comment_type='reply', max_chars=140, keyword=keyword
                 )
                 reply_candidates.append((
                     rel_rep['relevance_score'],
@@ -623,7 +762,7 @@ def _extract_mobile01_verbatim(
                         'evaluated_aspects': rel_rep['aspects'],
                         'relevance_reason': rel_rep['reason'],
                         'is_product_review': True,
-                        'crawler_schema_version': 2,
+                        'crawler_schema_version': 3,
                         'has_verified_content': True,
                         'is_verbatim_scraped': True,
                         'rating': None,
@@ -631,7 +770,7 @@ def _extract_mobile01_verbatim(
                     },
                 ))
 
-    if not records:
+    if not records and not floor_blocks and main_summary and _has_evaluative_sentiment(main_summary):
         records.append({
             'platform': 'Mobile01',
             'url': url,
@@ -641,13 +780,13 @@ def _extract_mobile01_verbatim(
             'push_tag': None,
             'floor': '1F',
             'posted_at': '',
-            'raw_text': main_summary or verified_body[:140],
-            'review_summary': main_summary or verified_body[:140],
+            'raw_text': main_summary,
+            'review_summary': main_summary,
             'article_excerpt': verified_body[:1200],
             'evaluated_aspects': rel_main['aspects'],
             'relevance_reason': rel_main['reason'],
             'is_product_review': True,
-            'crawler_schema_version': 2,
+            'crawler_schema_version': 3,
             'has_verified_content': True,
             'is_verbatim_scraped': True,
             'rating': None,
@@ -806,7 +945,11 @@ def fetch_bing_rss_forum_posts(keyword: str, site_domain: str, platform_name: st
                 if stats_out is not None:
                     stats_out['filtered_irrelevant'] = stats_out.get('filtered_irrelevant', 0) + 1
                 continue
-            summary = summarize_product_review(verified_body, source_title=title, aspects=rel['aspects'], comment_type='article_body', max_chars=140)
+            summary = summarize_product_review(verified_body, source_title=title, aspects=rel['aspects'], comment_type='article_body', max_chars=140, keyword=keyword)
+            if not summary or not _has_evaluative_sentiment(summary):
+                if stats_out is not None:
+                    stats_out['filtered_irrelevant'] = stats_out.get('filtered_irrelevant', 0) + 1
+                continue
             posts.append({
                 'platform': platform_name,
                 'url': link,
@@ -816,13 +959,13 @@ def fetch_bing_rss_forum_posts(keyword: str, site_domain: str, platform_name: st
                 'push_tag': None,
                 'floor': '主文',
                 'posted_at': '',
-                'raw_text': summary or verified_body[:140],
-                'review_summary': summary or verified_body[:140],
+                'raw_text': summary,
+                'review_summary': summary,
                 'article_excerpt': verified_body[:1200],
                 'evaluated_aspects': rel['aspects'],
                 'relevance_reason': rel['reason'],
                 'is_product_review': True,
-                'crawler_schema_version': 2,
+                'crawler_schema_version': 3,
                 'has_verified_content': True,
                 'is_verbatim_scraped': True,
                 'rating': None,
@@ -874,28 +1017,29 @@ def fetch_dcard_posts(keyword: str, limit: int = 6, stats_out: dict | None = Non
                             continue
 
                         verbatim_body = full_body[:1200]
-                        summary = summarize_product_review(verbatim_body, source_title=title, aspects=rel_main['aspects'], comment_type='article_body', max_chars=140)
-                        posts.append({
-                            'platform': 'Dcard',
-                            'url': link,
-                            'source_title': title,
-                            'board': item.get('forumName') or forum_alias,
-                            'comment_type': 'article_body',
-                            'push_tag': None,
-                            'floor': '主文',
-                            'posted_at': (item.get('createdAt') or '')[:16].replace('T', ' '),
-                            'raw_text': summary or verbatim_body[:140],
-                            'review_summary': summary or verbatim_body[:140],
-                            'article_excerpt': verbatim_body,
-                            'evaluated_aspects': rel_main['aspects'],
-                            'relevance_reason': rel_main['reason'],
-                            'is_product_review': True,
-                            'crawler_schema_version': 2,
-                            'has_verified_content': True,
-                            'is_verbatim_scraped': True,
-                            'rating': None,
-                            'author': item.get('school') or 'Dcard 原PO',
-                        })
+                        summary = summarize_product_review(verbatim_body, source_title=title, aspects=rel_main['aspects'], comment_type='article_body', max_chars=140, keyword=keyword)
+                        if summary and _has_evaluative_sentiment(summary):
+                            posts.append({
+                                'platform': 'Dcard',
+                                'url': link,
+                                'source_title': title,
+                                'board': item.get('forumName') or forum_alias,
+                                'comment_type': 'article_body',
+                                'push_tag': None,
+                                'floor': '主文',
+                                'posted_at': (item.get('createdAt') or '')[:16].replace('T', ' '),
+                                'raw_text': summary,
+                                'review_summary': summary,
+                                'article_excerpt': verbatim_body,
+                                'evaluated_aspects': rel_main['aspects'],
+                                'relevance_reason': rel_main['reason'],
+                                'is_product_review': True,
+                                'crawler_schema_version': 3,
+                                'has_verified_content': True,
+                                'is_verbatim_scraped': True,
+                                'rating': None,
+                                'author': item.get('school') or 'Dcard 原PO',
+                            })
 
                         try:
                             c_resp = requests.get(f"https://www.dcard.tw/service/api/v2/posts/{post_id}/comments?limit=15", headers={'User-Agent': 'Mozilla/5.0'}, timeout=6)
@@ -912,7 +1056,7 @@ def fetch_dcard_posts(keyword: str, limit: int = 6, stats_out: dict | None = Non
                                         if stats_out is not None:
                                             stats_out['filtered_irrelevant'] = stats_out.get('filtered_irrelevant', 0) + 1
                                         continue
-                                    c_sum = summarize_product_review(c_body, source_title=title, aspects=rel_c['aspects'], comment_type='comment', max_chars=140)
+                                    c_sum = summarize_product_review(c_body, source_title=title, aspects=rel_c['aspects'], comment_type='comment', max_chars=140, keyword=keyword)
                                     qualified_comments.append((
                                         rel_c['relevance_score'],
                                         c_idx,
@@ -931,7 +1075,7 @@ def fetch_dcard_posts(keyword: str, limit: int = 6, stats_out: dict | None = Non
                                             'evaluated_aspects': rel_c['aspects'],
                                             'relevance_reason': rel_c['reason'],
                                             'is_product_review': True,
-                                            'crawler_schema_version': 2,
+                                            'crawler_schema_version': 3,
                                             'has_verified_content': True,
                                             'is_verbatim_scraped': True,
                                             'rating': None,
@@ -989,7 +1133,11 @@ def fetch_google_news_rss(keyword: str, limit: int = 6, stats_out: dict | None =
                 if stats_out is not None:
                     stats_out['filtered_irrelevant'] = stats_out.get('filtered_irrelevant', 0) + 1
                 continue
-            summary = summarize_product_review(verified_body, source_title=title, aspects=rel['aspects'], comment_type='article_body', max_chars=140)
+            summary = summarize_product_review(verified_body, source_title=title, aspects=rel['aspects'], comment_type='article_body', max_chars=140, keyword=keyword)
+            if not summary or not _has_evaluative_sentiment(summary):
+                if stats_out is not None:
+                    stats_out['filtered_irrelevant'] = stats_out.get('filtered_irrelevant', 0) + 1
+                continue
             posts.append({
                 'platform': '台灣新聞',
                 'url': link,
@@ -998,14 +1146,14 @@ def fetch_google_news_rss(keyword: str, limit: int = 6, stats_out: dict | None =
                 'comment_type': 'article_body',
                 'push_tag': None,
                 'floor': '報導內文',
-                'posted_at': (item.findtext('pubDate') or '')[:22],
-                'raw_text': summary or verified_body[:140],
-                'review_summary': summary or verified_body[:140],
+                'posted_at': (item.get('pubDate') if isinstance(item, dict) else (item.findtext('pubDate') or ''))[:22],
+                'raw_text': summary,
+                'review_summary': summary,
                 'article_excerpt': verified_body[:1200],
                 'evaluated_aspects': rel['aspects'],
                 'relevance_reason': rel['reason'],
                 'is_product_review': True,
-                'crawler_schema_version': 2,
+                'crawler_schema_version': 3,
                 'has_verified_content': True,
                 'is_verbatim_scraped': True,
                 'rating': None,
@@ -1127,44 +1275,33 @@ def classify_opinion_local(text: str, rating=None, is_product_review: bool = Fal
     if SARCASM_POSITIVE_PATTERN.search(t):
         return {'accepted': False, 'polarity': 'rejected', 'score': 0.0, 'reject_reason': '反串語氣（文字與字面極度矛盾，隔離不計分）', 'keywords': [], 'mismatch_warning': False}
 
-    severe_neg_kw = (
-        '假貨', '仿冒', '空包彈', '不能用', '故障', '斷電', '詐騙', '破損', '不給退', '推諉', '螢幕破',
-        '災情', '起火', '召回', '不一樣', '不符', '不符合', '寄錯', '送錯', '給錯', '貨不對板',
-        '掉包', '調包', '缺件', '少寄', '漏寄', '少件', '瑕疵', '壞掉', '壞了', '裂開', '碎掉',
-        '二手', '翻新', '拆封過', '已拆封', '不理人', '已讀不回', '封鎖', '騙人', '欺騙', '盜版', '山寨',
-    )
-    mild_neg_kw = (
-        '色差', '偏慢', '普通', '小刮痕', '不太滿意', '不好', '很差', '超雷', '失望', '微卡',
-        '缺點', '變貴', '漲價', '不推', '不推薦', '不滿意', '不舒服', '偏貴', '太貴', '粗糙',
-        '有待加強', '落差', '偏小', '偏大', '難用', '退貨', '退錢', '很慢', '等很久', '態度差',
-        '敷衍', '糟糕', '踩雷', '超爛', '很爛',
-    )
-    pos_kw = (
-        '正品', '質感', '出貨快', '包裝完整', '推薦', '穩定', '安心', '不錯', '好用', '極佳',
-        '開箱', '實測', '優惠', '心得', '優質', '相符', '一致', '符合', '滿意', '喜歡',
-        '超棒', '很棒', '很讚', '超讚', '實用', '划算', '物超所值', '快速', '用心', '親切',
-        '專業', '回購', '值得', '好評', '完美', '無瑕疵', '順暢', '超快',
-    )
+    severe_neg_kw = SEVERE_NEG_KW
+    mild_neg_kw = MILD_NEG_KW
+    pos_kw = POS_KW
 
     wrong_item = bool(WRONG_ITEM_PATTERN.search(t))
-    found_severe = [k for k in severe_neg_kw if k in t]
-    found_mild = [k for k in mild_neg_kw if k in t]
+    norm_t = _normalize_for_sentiment(t)
+    mismatch_diff = bool(MISMATCH_DIFF_RE.search(norm_t))
+    found_severe = [k for k in severe_neg_kw if k in norm_t]
+    found_mild = [k for k in mild_neg_kw if k in norm_t]
     found_pos = [k for k in pos_kw if k in t]
-    has_product_issue = bool(PRODUCT_ISSUE_PATTERN.search(t))
+    has_product_issue = bool(PRODUCT_ISSUE_PATTERN.search(norm_t))
+    has_comparative_neg = bool(COMPARATIVE_NEG_RE.search(norm_t))
     has_product_relevance = (
         is_product_review
         or any(k in t for k in PRODUCT_RELEVANCE_TERMS)
         or wrong_item
+        or mismatch_diff
         or has_product_issue
     )
     mismatch = rating is not None and rating >= 4
 
-    if wrong_item or found_severe:
-        kws = ((['寄錯商品'] if wrong_item else []) + found_severe)[:3] or ['商品不符']
+    if wrong_item or mismatch_diff or found_severe:
+        kws = ((['寄錯商品'] if wrong_item else []) + (['貨不對板'] if mismatch_diff else []) + found_severe)[:3] or ['商品不符']
         return {'accepted': True, 'polarity': 'negative_severe', 'score': -0.9, 'reject_reason': '', 'keywords': kws, 'mismatch_warning': mismatch}
-    if not has_product_relevance and not found_mild and not has_product_issue:
+    if not has_product_relevance and not found_mild and not has_product_issue and not has_comparative_neg:
         return {'accepted': False, 'polarity': 'rejected', 'score': 0.0, 'reject_reason': '內容未提及商品本身品質、功能或實際使用體驗（與商品無關，不計分）', 'keywords': [], 'mismatch_warning': False}
-    if found_mild or has_product_issue or re.search(r'(雷品|氣死)', t):
+    if found_mild or has_product_issue or has_comparative_neg or re.search(r'(雷品|氣死)', t):
         kws = found_mild[:3] or _extract_local_keywords(t) or ['品質異常']
         return {'accepted': True, 'polarity': 'negative_mild', 'score': -0.5, 'reject_reason': '', 'keywords': kws, 'mismatch_warning': mismatch}
     if found_pos and has_product_relevance:
@@ -1183,14 +1320,13 @@ def classify_opinion_local(text: str, rating=None, is_product_review: bool = Fal
         if rating >= 4:
             return {'accepted': True, 'polarity': 'positive_strong' if rating >= 5 else 'positive_mild', 'score': 0.85 if rating >= 5 else 0.65, 'reject_reason': '', 'keywords': kws or ['品質穩定'], 'mismatch_warning': False}
 
-    # Accept verified external product evaluations with concrete aspects/experience cues >= 8 chars
-    if rating is None and len(t) >= 8 and has_product_relevance:
+    if rating is None:
         return {
-            'accepted': True,
-            'polarity': 'positive_mild',
-            'score': 0.35,
-            'reject_reason': '',
-            'keywords': _extract_local_keywords(t) or ['實測討論'],
+            'accepted': False,
+            'polarity': 'rejected',
+            'score': 0.0,
+            'reject_reason': '僅為一般討論／提問／規格敘述，非明確商品好壞評價（不計分）',
+            'keywords': [],
             'mismatch_warning': False,
         }
 

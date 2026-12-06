@@ -45,22 +45,36 @@ function checkProductRelevance(text, context = {}) {
   return false;
 }
 
+const COMPARATIVE_NEG_RE = /(比.{1,8}差|表現.{0,8}差|不如.{1,8}好|明顯.{0,8}不夠)/;
+const MISMATCH_DIFF_RE = /(?:與|跟|和|比)?(?:圖片|照片|實際|實品|賣場|預期|想像|原本).{0,6}不一樣|不一樣的商品/;
+const NON_FAULT_NORMALIZATION_RE =
+  /(?:無瑕疵|沒瑕疵|沒有瑕疵|不會卡|不卡|無刮痕|沒有刮痕|無掉漆|不掉漆|不會漏水|沒漏水|超慢動作|行進水|光學影像穩定|影像穩定|不會比[^，。]{1,8}差|發熱也?很?ok|發熱沒啥差|發熱控制)/gi;
+
 const SEVERE_NEG_KW = [
   '假貨', '仿冒', '空包彈', '不能用', '故障', '斷電', '詐騙', '破損', '不給退', '推諉', '螢幕破',
-  '不一樣', '不符', '不符合', '寄錯', '送錯', '給錯', '貨不對板', '掉包', '調包', '缺件',
+  '不符', '不符合', '寄錯', '送錯', '給錯', '貨不對板', '掉包', '調包', '缺件',
   '少寄', '漏寄', '少件', '瑕疵', '壞掉', '壞了', '裂開', '碎掉', '二手', '翻新',
   '拆封過', '已拆封', '不理人', '已讀不回', '封鎖', '騙人', '欺騙', '盜版', '山寨', '災情',
+  '鼓包', '膨脹', '撐開', '過熱', '發燙', '燙手', '烙賽', '拉垮', '死機', '當機', '閃退', '黑屏',
+  '綠線', '烙印', '進水', '漏水', '掉漆', '刮傷', '刮嘴', '生鏽', '發霉', '斷裂', '脫膠', '失靈',
+  '沒反應', '充不進', '無法充電', '無法開機', '悲劇',
 ];
 const MILD_NEG_KW = [
   '色差', '偏慢', '普通', '小刮痕', '不太滿意', '不好', '很差', '超雷', '失望', '微卡',
-  '不推', '不推薦', '不滿意', '不舒服', '偏貴', '太貴', '粗糙', '有待加強', '落差', '偏小',
-  '偏大', '難用', '退貨', '退錢', '很慢', '等很久', '態度差', '敷衍', '糟糕', '踩雷', '超爛', '很爛',
+  '缺點', '變貴', '漲價', '不推', '不推薦', '不滿意', '不舒服', '偏貴', '太貴', '粗糙',
+  '有待加強', '落差', '偏小', '偏大', '難用', '退貨', '退錢', '很慢', '等很久', '態度差',
+  '敷衍', '糟糕', '踩雷', '超爛', '很爛',
+  '耗電', '很耗電', '掉電', '噴電', '不夠用', '不是很夠', '不太夠', '續航差', '續航普', '續航爛',
+  '會發熱', '容易發熱', '明顯發熱', '有點發熱', '發熱嚴重', '超發熱', '微熱', '挑充電頭', '挑線',
+  '卡頓', '會卡', '偏重', '太重', '容易刮', '易刮', '不好用', '不順', '不好按', '偏暗',
+  '耀光', '鬼影', '收訊差', '斷線', '連線不穩', '雜音', '底噪', '偏吵', '超慢', '不準', '不一定準',
+  '沒附', '沒有附', '要另買', '要另外買', '可惜', '不好看', '太燙', '會燙', '會熱',
 ];
 const POS_KW = [
   '正品', '質感', '出貨快', '包裝完整', '推薦', '穩定', '安心', '不錯', '好用', '極佳',
   '優質', '相符', '一致', '符合', '滿意', '喜歡', '超棒', '很棒', '很讚', '超讚',
   '實用', '划算', '物超所值', '快速', '用心', '親切', '專業', '回購', '值得', '好評',
-  '完美', '無瑕疵', '順暢', '超快',
+  '完美', '無瑕疵', '沒瑕疵', '不會卡', '順暢', '超快',
 ];
 
 function isGibberish(text) {
@@ -163,14 +177,21 @@ export function classifySingleOpinionLocal(text, rating = null, context = {}) {
   }
 
   const wrongItemMatched = WRONG_ITEM_RE.test(t);
-  const foundSevere = SEVERE_NEG_KW.filter((k) => t.includes(k));
-  const foundMild = MILD_NEG_KW.filter((k) => t.includes(k));
+  const normT = t.replace(NON_FAULT_NORMALIZATION_RE, ' ');
+  const mismatchDiffMatched = MISMATCH_DIFF_RE.test(normT);
+  const foundSevere = SEVERE_NEG_KW.filter((k) => normT.includes(k));
+  const foundMild = MILD_NEG_KW.filter((k) => normT.includes(k));
   const foundPos = POS_KW.filter((k) => t.includes(k));
-  const hasProductIssue = PRODUCT_ISSUE_RE.test(t);
-  const hasProductRelevance = checkProductRelevance(t, context);
+  const hasProductIssue = PRODUCT_ISSUE_RE.test(normT);
+  const hasComparativeNeg = COMPARATIVE_NEG_RE.test(normT);
+  const hasProductRelevance = checkProductRelevance(t, context) || mismatchDiffMatched;
 
-  if (wrongItemMatched || foundSevere.length > 0) {
-    const kws = [...(wrongItemMatched ? ['寄錯商品'] : []), ...foundSevere].slice(0, 3);
+  if (wrongItemMatched || mismatchDiffMatched || foundSevere.length > 0) {
+    const kws = [
+      ...(wrongItemMatched ? ['寄錯商品'] : []),
+      ...(mismatchDiffMatched ? ['貨不對板'] : []),
+      ...foundSevere,
+    ].slice(0, 3);
     return {
       accepted: true,
       polarity: 'negative_severe',
@@ -181,7 +202,7 @@ export function classifySingleOpinionLocal(text, rating = null, context = {}) {
     };
   }
 
-  if (!hasProductRelevance && foundMild.length === 0 && !hasProductIssue) {
+  if (!hasProductRelevance && foundMild.length === 0 && !hasProductIssue && !hasComparativeNeg) {
     return {
       accepted: false,
       polarity: 'rejected',
@@ -192,7 +213,7 @@ export function classifySingleOpinionLocal(text, rating = null, context = {}) {
     };
   }
 
-  if (foundMild.length > 0 || hasProductIssue || /(雷品|氣死)/.test(t)) {
+  if (foundMild.length > 0 || hasProductIssue || hasComparativeNeg || /(雷品|氣死)/.test(t)) {
     return {
       accepted: true,
       polarity: 'negative_mild',
@@ -305,10 +326,10 @@ const NON_REVIEW_TITLE_REGEX = /\[(購機|問題|情報|新聞|販售|徵求|交
 export function isCleanExternalOpinion(o) {
   if (!o || o.platform === '站內評論') return false;
   return (
-    (o.crawlerSchemaVersion === 2 ||
-      (Boolean(o.isProductReview) &&
-        Array.isArray(o.evaluatedAspects) &&
-        o.evaluatedAspects.length > 0)) &&
+    o.crawlerSchemaVersion === 3 &&
+    Boolean(o.isProductReview) &&
+    Array.isArray(o.evaluatedAspects) &&
+    o.evaluatedAspects.length > 0 &&
     typeof o.url === 'string' &&
     /^https?:\/\//i.test(o.url.trim()) &&
     !SEARCH_URL_REGEX.test(o.url) &&

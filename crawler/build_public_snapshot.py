@@ -62,21 +62,21 @@ def main():
     all_records = []
     seen = set()
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        for kw, entry in pool.map(_crawl_one, TARGET_KEYWORDS):
-            by_keyword[kw] = entry
-            for rec in entry.get('raw_records', []):
-                sig = (rec.get('url', ''), rec.get('raw_text', ''))
-                if sig in seen:
-                    continue
-                seen.add(sig)
-                all_records.append({**rec, 'snapshot_keyword': kw})
+    for kw in TARGET_KEYWORDS:
+        _, entry = _crawl_one(kw)
+        by_keyword[kw] = entry
+        for rec in entry.get('raw_records', []):
+            sig = (rec.get('url', ''), rec.get('raw_text', ''))
+            if sig in seen:
+                continue
+            seen.add(sig)
+            all_records.append({**rec, 'snapshot_keyword': kw})
 
     out_path = os.path.join(PROJECT_ROOT, 'frontend', 'public', 'crawled_opinions.json')
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     payload = {
         'generated_at': datetime.now(timezone.utc).isoformat(),
-        'schema_version': 2,
+        'schema_version': 3,
         'by_keyword': by_keyword,
         'all_records': all_records,
     }

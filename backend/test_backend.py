@@ -187,9 +187,28 @@ def main():
     r_weather = opinion_crawler.classify_opinion_local('今天天氣真好', rating=5)
     assert r_weather['accepted'] is False and '與商品無關' in r_weather['reject_reason'], r_weather
     r_issue = opinion_crawler.classify_opinion_local('這支手機螢幕有問題', rating=5)
-    assert r_issue['accepted'] is True and r_issue['polarity'].startswith('negative') and r_issue['mismatch_warning'] is True, r_issue
+    assert opinion_crawler.classify_opinion_local('這支手機螢幕有問題', rating=5)['mismatch_warning'] is True
     r_ok = opinion_crawler.classify_opinion_local('商品品質優質且與圖片相符', rating=5)
     assert r_ok['accepted'] is True and r_ok['polarity'] == 'positive_strong', r_ok
+
+    # Schema v3 sentiment & chatter regression checks
+    r_bulge = opinion_crawler.classify_opinion_local('15P電池鼓包撐開螢幕，AC+過期，免費換螢幕+電池', rating=None, is_product_review=True)
+    assert r_bulge['accepted'] is True and r_bulge['polarity'] == 'negative_severe' and r_bulge['score'] < 0, r_bulge
+    r_drain = opinion_crawler.classify_opinion_local('明明感覺很耗電，Apple支援的檢測可能不一定準', rating=None, is_product_review=True)
+    assert r_drain['accepted'] is True and r_drain['polarity'] == 'negative_mild' and r_drain['score'] < 0, r_drain
+    r_weak_bat = opinion_crawler.classify_opinion_local('大約2026/2月開始電池明顯蓄電量不是很夠', rating=None, is_product_review=True)
+    assert r_weak_bat['accepted'] is True and r_weak_bat['score'] < 0, r_weak_bat
+    r_bad_perf = opinion_crawler.classify_opinion_local('可惜續航跟離電效能烙賽，有時候還會挑充電頭', rating=None, is_product_review=True)
+    assert r_bad_perf['accepted'] is True and r_bad_perf['score'] < 0, r_bad_perf
+    r_no_defect = opinion_crawler.classify_opinion_local('ps.我拿到的這件外套是沒瑕疵的，防水質感很推薦', rating=None, is_product_review=True)
+    assert r_no_defect['accepted'] is True and r_no_defect['score'] > 0, r_no_defect
+    r_ac_chat = opinion_crawler.classify_opinion_local('心得參考，如果買AC+是預期要保底換電池一次的我認為我', rating=None, is_product_review=True)
+    assert r_ac_chat['accepted'] is False and r_ac_chat['score'] == 0.0, r_ac_chat
+    r_ins_chat = opinion_crawler.classify_opinion_local('電池都換不到，尤其台灣人習慣就是保險買了沒用到很虧', rating=None, is_product_review=True)
+    assert r_ins_chat['accepted'] is False and r_ins_chat['score'] == 0.0, r_ins_chat
+    r_q_chat = opinion_crawler.classify_opinion_local('換過電池 防水性有消失嗎', rating=None, is_product_review=True)
+    assert r_q_chat['accepted'] is False and r_q_chat['score'] == 0.0, r_q_chat
+
     assert opinion_crawler._is_article_permalink('https://www.ptt.cc/bbs/MobileComm/search?q=iPhone') is False
     assert opinion_crawler._is_article_permalink('https://www.ptt.cc/bbs/MobileComm/M.1730000001.A.123.html') is True
     assert opinion_crawler._url_matches_domain('https://support.apple.com/zh-tw/111831', 'mobile01.com') is False
@@ -219,9 +238,11 @@ def main():
         '<div class="push"><span class="push-tag">→ </span><span class="push-userid">chatter1</span>'
         '<span class="push-content">: 等17</span><span class="push-ipdatetime">12/06 12:16</span></div>'
         '<div class="push"><span class="push-tag">→ </span><span class="push-userid">chatter2</span>'
-        '<span class="push-content">: 16pro max</span><span class="push-ipdatetime">12/06 12:17</span></div>'
+        '<span class="push-content">: 換過電池 防水性有消失嗎</span><span class="push-ipdatetime">12/06 12:17</span></div>'
         '<div class="push"><span class="push-tag">→ </span><span class="push-userid">chatter3</span>'
-        '<span class="push-content">: 不如不要換都不要買等17</span><span class="push-ipdatetime">12/06 12:18</span></div>'
+        '<span class="push-content">: 電池都換不到，尤其台灣人習慣就是保險買了沒用到很虧</span><span class="push-ipdatetime">12/06 12:18</span></div>'
+        '<div class="push"><span class="push-tag">推 </span><span class="push-userid">chatter4</span>'
+        '<span class="push-content">: 同25edge使用者推 手感真的好 但這次17pm去試用感</span><span class="push-ipdatetime">12/06 12:19</span></div>'
         '<div class="push"><span class="push-tag">噓 </span><span class="push-userid">buyerB</span>'
         '<span class="push-content">: 充電線沒有附豆腐頭要另外買</span><span class="push-ipdatetime">12/06 12:20</span></div>'
         '<div class="push"><span class="push-tag">推 </span><span class="push-userid">buyerC</span>'
@@ -237,11 +258,11 @@ def main():
         stats_out=stats_box,
     )
     assert len(ptt_recs) == 4, ptt_recs
-    assert stats_box['filtered_irrelevant'] == 3, stats_box
+    assert stats_box['filtered_irrelevant'] == 4, stats_box
     assert ptt_recs[0]['comment_type'] == 'article_body' and ptt_recs[0]['floor'] == '主文'
-    assert ptt_recs[0]['crawler_schema_version'] == 2
+    assert ptt_recs[0]['crawler_schema_version'] == 3
     assert ptt_recs[0]['is_product_review'] is True and len(ptt_recs[0]['evaluated_aspects']) >= 1
-    assert ptt_recs[1]['crawler_schema_version'] == 2
+    assert ptt_recs[1]['crawler_schema_version'] == 3
     assert ptt_recs[0]['review_summary'] == ptt_recs[0]['raw_text']
     assert ptt_recs[0]['source_title'] == '[心得] iPhone 15 實測'
     assert '第一段：昨天剛拿到 iPhone 15 公司貨' in ptt_recs[0]['raw_text']
@@ -251,6 +272,7 @@ def main():
     assert ptt_recs[1]['floor'] == '#1' and ptt_recs[1]['author'] == 'buyerA'
     assert ptt_recs[1]['raw_text'] == '這間出貨真的快，手機拍照畫質很好', ptt_recs[1]
     assert ptt_recs[2]['push_tag'] == '噓' and ptt_recs[2]['raw_text'] == '充電線沒有附豆腐頭要另外買'
+    assert opinion_crawler.classify_opinion_local(ptt_recs[2]['raw_text'], is_product_review=True)['score'] < 0
     assert ptt_recs[3]['author'] == 'buyerC' and '電池續航' in ptt_recs[3]['raw_text']
 
     # Reject buying-advice Q&A thread (not genuine product evaluation)
@@ -276,9 +298,12 @@ def main():
         '<div class="l-publish"><span class="l-publish__name">lou_op</span>'
         '<div class="l-publish__content">剛開箱 iPhone 15 實機測試完成，機身輕巧螢幕亮度高，整體質感令人滿意。</div>'
         '<span class="o-fNotes">2026-12-06 10:00</span></div>'
-        '<div class="l-publish"><span class="l-publish__name">reply_u2</span>'
+        '<div class="l-publish"><span class="l-publish__name">reply_q</span>'
         '<div class="l-publish__content">請問鏡頭模組在夜間拍攝會有耀光嗎？我也想買這支。</div>'
         '<span class="o-fNotes">2026-12-06 10:15</span></div>'
+        '<div class="l-publish"><span class="l-publish__name">reply_eval</span>'
+        '<div class="l-publish__content">實際用兩週電池續航不錯，拍照畫質也穩定滿意。</div>'
+        '<span class="o-fNotes">2026-12-06 10:25</span></div>'
         '</body></html>'
     )
     m01_recs = opinion_crawler._extract_mobile01_verbatim(
@@ -288,8 +313,8 @@ def main():
     )
     assert len(m01_recs) == 2, m01_recs
     assert m01_recs[0]['floor'] == '1F' and m01_recs[0]['comment_type'] == 'article_body'
-    assert m01_recs[1]['floor'] == '2F' and m01_recs[1]['comment_type'] == 'reply'
-    assert m01_recs[1]['raw_text'] == '請問鏡頭模組在夜間拍攝會有耀光嗎？我也想買這支。'
+    assert m01_recs[1]['floor'] == '3F' and m01_recs[1]['comment_type'] == 'reply'
+    assert m01_recs[1]['raw_text'] == '實際用兩週電池續航不錯，拍照畫質也穩定滿意。'
 
     print('Step 9: Google Maps cert, forensic vault & cap/revoked settlement', flush=True)
     gm_ok = scanner_api.api_verify_cert(

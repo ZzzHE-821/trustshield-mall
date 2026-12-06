@@ -47,7 +47,7 @@ import SellerCenter from './components/SellerCenter.jsx';
 import AdminCenter from './components/AdminCenter.jsx';
 import SellerReviewsModal from './components/SellerReviewsModal.jsx';
 
-const STORAGE_KEY = 'trustshield_mall_state_v12';
+const STORAGE_KEY = 'trustshield_mall_state_v13';
 
 const SEARCH_URL_REGEX = /(\/search\?|googlesearch\.php|bing\.com\/search|google\.com\/search)/i;
 const NON_REVIEW_TITLE_REGEX = /\[(購機|問題|情報|新聞|販售|徵求|交易|公告|問卦|爆卦|請益|挑選|閒聊)\]/;
@@ -56,7 +56,7 @@ function isValidPersistedOpinion(o) {
   if (!o || typeof o !== 'object') return false;
   if (o.platform === '站內評論') return true;
   return (
-    o.crawlerSchemaVersion === 2 &&
+    o.crawlerSchemaVersion === 3 &&
     Boolean(o.isLiveCrawled) &&
     Boolean(o.hasVerifiedContent) &&
     Boolean(o.isProductReview) &&
@@ -73,7 +73,7 @@ function isValidPersistedOpinion(o) {
 function reevaluateUserSiteOpinion(o, context) {
   if (!o || o.platform !== '站內評論') return o;
   const oid = String(o.id || '');
-  if (!(oid.startsWith('op-') || oid.startsWith('sop-'))) return o;
+  if (!/^s?op-\d+$/.test(oid)) return o;
   const re = classifySingleOpinionLocal(o.rawText, o.rating, context);
   if (o.ghostbanned) {
     return {
@@ -647,7 +647,7 @@ export default function App() {
   const mapCrawledRecords = (rawRecords, existingList) => {
     const existingUrls = new Set((existingList || []).map((o) => `${o.url}|${o.rawText}`));
     return rawRecords
-      .filter((r) => Boolean(r.has_verified_content) && Boolean(r.url))
+      .filter((r) => Boolean(r.has_verified_content) && Boolean(r.url) && Boolean(r.accepted))
       .filter((r) => !existingUrls.has(`${r.url}|${r.raw_text}`))
       .map((r, idx) => ({
         id: `crawl-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
@@ -664,7 +664,7 @@ export default function App() {
         evaluatedAspects: Array.isArray(r.evaluated_aspects) ? r.evaluated_aspects : [],
         relevanceReason: r.relevance_reason || '',
         isProductReview: Boolean(r.is_product_review ?? true),
-        crawlerSchemaVersion: Number(r.crawler_schema_version || 2),
+        crawlerSchemaVersion: Number(r.crawler_schema_version || 3),
         hasVerifiedContent: Boolean(r.has_verified_content),
         isVerbatimScraped: Boolean(r.is_verbatim_scraped ?? true),
         isSeedDemo: false,
