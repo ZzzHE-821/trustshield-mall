@@ -9,6 +9,7 @@ Integrates:
 6. Rolling Reserve & T+15 settlement engine (/api/settlement/run)
 """
 from datetime import datetime, timedelta, timezone
+import inspect
 import json
 import os
 import re
@@ -62,13 +63,16 @@ app = FastAPI(
     description='整合 Product Face ID 6 面 OpenCV 鑑識、三軌憑證查核、綠界沙盒簽章、站外輿情爬取與自動結算服務',
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=allowed_origins,
-    allow_credentials=True,
-    allow_methods=['*'],
-    allow_headers=['*'],
-)
+cors_kwargs = {
+    'allow_origins': allowed_origins,
+    'allow_credentials': True,
+    'allow_methods': ['*'],
+    'allow_headers': ['*'],
+}
+if 'allow_private_network' in inspect.signature(CORSMiddleware.__init__).parameters:
+    cors_kwargs['allow_private_network'] = True
+
+app.add_middleware(CORSMiddleware, **cors_kwargs)
 
 
 @app.middleware('http')
