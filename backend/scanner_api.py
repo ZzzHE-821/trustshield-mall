@@ -155,6 +155,8 @@ def health():
         'gemini_configured': bool(os.getenv('GEMINI_API_KEY', '').strip()),
         'ecpay_stage_ready': True,
         'crawler_ready': analyze_opinion_batch is not None,
+        'gov_cert_verifier_ready': True,
+        'gov_databases': ['MOEA_BSMI', 'MOEA_GCIS'],
         'state_sync_ready': True,
         **cv_info,
     }
@@ -303,6 +305,19 @@ def api_verify_cert(req: CertVerifyRequest):
         seller_tax_id=req.seller_tax_id or '',
         seller_name=req.seller_name or '',
         image_base64=req.image_base64 or '',
+    )
+
+
+@app.get('/api/gov/verify-preview')
+def api_gov_verify_preview(
+    cert_type: str = Query('BSMI'),
+    cert_number: str = Query(''),
+    seller_tax_id: str = Query(''),
+):
+    return verify_certificate(
+        cert_type=cert_type,
+        cert_number=cert_number,
+        seller_tax_id=seller_tax_id,
     )
 
 

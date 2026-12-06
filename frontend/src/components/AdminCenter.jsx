@@ -300,6 +300,24 @@ export default function AdminCenter({
                     {c.sellerName} ・ [{c.certType}] 編號：{c.certNumber}
                   </div>
                   <div className="text-slate-500">{c.apiResult?.reason}</div>
+                  {c.apiResult?.gov_record && (
+                    <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700 space-y-0.5">
+                      <div className="font-semibold text-slate-900">
+                        🏛️ {c.apiResult.gov_record.source}
+                      </div>
+                      {c.apiResult.gov_record.certificate_no && (
+                        <div>
+                          證書：<span className="font-mono font-bold">{c.apiResult.gov_record.certificate_no}</span> ・ 申請人：
+                          {c.apiResult.gov_record.applicant} ・ {c.apiResult.gov_record.cert_status}（{c.apiResult.gov_record.expiry_date}）
+                        </div>
+                      )}
+                      {c.apiResult.gov_record.company_name && (
+                        <div>
+                          登記名稱：{c.apiResult.gov_record.company_name}（統編 <span className="font-mono">{c.apiResult.gov_record.tax_id}</span> ・ {c.apiResult.gov_record.status}）
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {c.imageBase64 && (
                     <img src={c.imageBase64} alt="憑證" className="w-28 h-20 object-cover rounded border mt-1" />
                   )}

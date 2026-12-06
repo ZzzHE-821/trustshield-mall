@@ -87,11 +87,30 @@ def main():
     assert match_res['status'] == 'ok' and '背面' in match_res['faces'], match_res
 
     print('Step 5: verify_cert', flush=True)
-    # 5. Three-track source certificate verification
+    # 5. Multi-track source certificate verification (offline parsers, regex/checksum gates & queues)
+    import cert_verifier
+    assert cert_verifier.is_valid_taiwan_tax_id('22099131') is True
+    assert cert_verifier.is_valid_taiwan_tax_id('04541302') is True
+    assert cert_verifier.is_valid_taiwan_tax_id('12345678') is False
+
+    sample_bsmi_html = (
+        '<div id="listContainer"><div class="panel-body listRows">'
+        '<div class="row listTitle"><div>證書號碼</div><div>申請人</div><div>商品名稱</div><div>主型式</div><div>申請模式</div><div>證書狀態</div><div>證書期限</div></div>'
+        '<div class="row"><div>CI339060573209</div><div>美商蘋果亞洲股份有限公司台灣分公司</div><div>滑鼠</div><div>A3204</div><div>模式二加三</div><div>認可</div><div>116.10.22</div></div>'
+        '</div></div>'
+    )
+    parsed_bsmi = cert_verifier._parse_bsmi_list_container(sample_bsmi_html)
+    assert len(parsed_bsmi) == 1 and parsed_bsmi[0]['certificate_no'] == 'CI339060573209' and parsed_bsmi[0]['cert_status'] == '認可', parsed_bsmi
+
     c_bad = scanner_api.api_verify_cert(
         scanner_api.CertVerifyRequest(cert_type='BSMI', cert_number='INVALID123')
     )
     assert c_bad['status'] == 'rejected', c_bad
+
+    c_tax_bad = scanner_api.api_verify_cert(
+        scanner_api.CertVerifyRequest(cert_type='GCIS_TAX_ID', cert_number='12345678')
+    )
+    assert c_tax_bad['status'] == 'rejected' and c_tax_bad['track'] == 'GCIS_TAX_ID_FORMAT_GATE', c_tax_bad
 
     c_sgs = scanner_api.api_verify_cert(
         scanner_api.CertVerifyRequest(cert_type='SGS', cert_number='CY-2026-10023')

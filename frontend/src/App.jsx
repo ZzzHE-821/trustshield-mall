@@ -1374,7 +1374,15 @@ export default function App() {
 
     setState((prev) => {
       const nextLogs = [...prev.creditLogs];
-      if (apiResult.status === 'verified') {
+      const normalizedNum = String(certNumber || '').trim().toUpperCase();
+      const alreadyVerified = prev.certSubmissions.some(
+        (c) =>
+          c.sellerId === sellerId &&
+          c.certType === certType &&
+          String(c.certNumber || '').trim().toUpperCase() === normalizedNum &&
+          c.status === 'verified'
+      );
+      if (apiResult.status === 'verified' && !alreadyVerified) {
         const gainedDelta = Number(apiResult.credit_delta || 10);
         nextLogs.push({
           id: `log-cert-${Date.now()}`,

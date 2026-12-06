@@ -63,6 +63,7 @@ export default function SellerCenter({
   const [certNumber, setCertNumber] = useState('');
   const [certImage, setCertImage] = useState('');
   const [certMsg, setCertMsg] = useState('');
+  const [lastCertResult, setLastCertResult] = useState(null);
   const [verifyingCert, setVerifyingCert] = useState(false);
 
   // Terms Template state (Schema-driven from Cloud legalStandards)
@@ -147,6 +148,7 @@ export default function SellerCenter({
         apiResult: result,
       });
       setCertMsg(result.reason || '已送出憑證查核');
+      setLastCertResult(result);
       setCertNumber('');
       setCertImage('');
     } finally {
@@ -519,16 +521,19 @@ export default function SellerCenter({
                 <FileCheck className="w-4 h-4 text-sky-600" /> 源頭憑證上傳與自動查核 (+10 分)
               </h3>
               <p className="text-slate-500">
-                串接後端 <code className="bg-slate-100 px-1 rounded">/api/verify-cert</code>：BSMI 查核字軌＋標檢局/OCR，SGS 核對效期，原廠授權書一律轉管理員人工覆核。
+                串接後端 <code className="bg-slate-100 px-1 rounded">/api/verify-cert</code> 即時連線政府公開資料庫：
+                <strong>經濟部標檢局 BSMI</strong>（如 <code className="bg-slate-100 px-1 rounded">R33057</code>、<code className="bg-slate-100 px-1 rounded">CI339060573209</code>）與
+                <strong>經濟部商工登記公開 API</strong>（8 碼統編如 <code className="bg-slate-100 px-1 rounded">22099131</code>）；SGS 與原廠授權書則附帶商工核驗並送交覆核。
               </p>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <select
                   value={certType}
                   onChange={(e) => setCertType(e.target.value)}
                   className="px-3 py-2 border border-slate-300 rounded-lg"
                 >
-                  <option value="BSMI">BSMI 商品安全標章 (+10分)</option>
-                  <option value="SGS">SGS 檢驗報告 (+10分)</option>
+                  <option value="BSMI">BSMI 標檢局證書即時查核 (+10分)</option>
+                  <option value="GCIS_TAX_ID">經濟部公司／商業登記統編即時查核 (+10分)</option>
+                  <option value="SGS">SGS 檢驗報告 (+10分 / 覆核)</option>
                   <option value="GOOGLE_MAPS">實體店面 Google Maps 連結 (+5分)</option>
                   <option value="BRAND_AUTH">原廠品牌授權書 (人工覆核)</option>
                 </select>
@@ -539,7 +544,11 @@ export default function SellerCenter({
                   placeholder={
                     certType === 'GOOGLE_MAPS'
                       ? '貼上 Google Maps 商家連結 (https://www.google.com/maps/place/...)'
-                      : '輸入字軌/編號 (如 R31029)'
+                      : certType === 'GCIS_TAX_ID'
+                        ? '輸入 8 碼公司/商業統一編號 (例：22099131)'
+                        : certType === 'SGS'
+                          ? '輸入 SGS 報告編號 (例：CY-2026-10023)'
+                          : '輸入 BSMI 字軌/證書號 (例：R33057 或 CI339060573209)'
                   }
                   className="px-3 py-2 border border-slate-300 rounded-lg font-mono"
                   required
@@ -554,25 +563,76 @@ export default function SellerCenter({
                 disabled={verifyingCert}
                 className="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold"
               >
-                {verifyingCert ? '後端三軌驗證中...' : '送出源頭憑證驗證'}
+                {verifyingCert ? '連線政府公開資料庫查核中...' : '送出源頭憑證驗證'}
               </button>
               {certMsg && (
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-800">{certMsg}</div>
+                <div
+                  className={`p-3 rounded-xl border space-y-1.5 ${
+                    lastCertResult?.status === 'verified'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                      : lastCertResult?.status === 'rejected'
+                        ? 'bg-rose-50 border-rose-200 text-rose-950'
+                        : 'bg-slate-50 border-slate-200 text-slate-800'
+                  }`}
+                >
+                  <div className="font-semibold">{certMsg}</div>
+                  {lastCertResult?.gov_record && (
+                    <div className="p-2 rounded-lg bg-white/80 border border-slate-200 text-[11px] space-y-0.5 text-slate-700">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-slate-900">
+                        <span>🏛️ {lastCertResult.gov_record.source}</span>
+                        {lastCertResult.gov_record.source_url && (
+                          <a
+                            href={lastCertResult.gov_record.source_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-sky-600 hover:underline font-semibold"
+                          >
+                            官方資料庫查詢頁 ↗
+                          </a>
+                        )}
+                      </div>
+                      {lastCertResult.gov_record.certificate_no && (
+                        <div>
+                          證書：<span className="font-mono font-bold">{lastCertResult.gov_record.certificate_no}</span> ・ 申請人：
+                          {lastCertResult.gov_record.applicant} ・ 品項：{lastCertResult.gov_record.product_name}（{lastCertResult.gov_record.cert_status}／期限：{lastCertResult.gov_record.expiry_date}）
+                        </div>
+                      )}
+                      {lastCertResult.gov_record.company_name && (
+                        <div>
+                          登記名稱：{lastCertResult.gov_record.company_name}（統編 <span className="font-mono">{lastCertResult.gov_record.tax_id}</span>） ・ 負責人：
+                          {lastCertResult.gov_record.responsible_name || '—'} ・ 狀態：{lastCertResult.gov_record.status}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
 
               {myCerts.length > 0 && (
-                <div className="pt-2 border-t border-slate-100 space-y-1">
+                <div className="pt-2 border-t border-slate-100 space-y-1.5">
                   <div className="font-bold text-slate-700">我的憑證送審紀錄：</div>
                   {myCerts.map((c) => (
-                    <div key={c.id} className="flex items-center justify-between text-[11px] bg-slate-50 px-2.5 py-1.5 rounded">
-                      <span>[{c.certType}] {c.certNumber}</span>
-                      <span className="font-bold">
-                        {c.status === 'verified'
-                          ? `✅ 通過 (+${c.apiResult?.credit_delta ?? (c.certType === 'GOOGLE_MAPS' ? 5 : 10)}分)`
-                          : c.status === 'rejected'
-                            ? '❌ 駁回'
-                            : '⏳ 待管理員覆核'}
-                      </span>
+                    <div key={c.id} className="text-[11px] bg-slate-50 px-2.5 py-2 rounded-lg space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-slate-800">[{c.certType}] {c.certNumber}</span>
+                        <span className="font-bold">
+                          {c.status === 'verified'
+                            ? `✅ 通過 (+${c.apiResult?.credit_delta ?? (c.certType === 'GOOGLE_MAPS' ? 5 : 10)}分)`
+                            : c.status === 'rejected'
+                              ? '❌ 駁回'
+                              : '⏳ 待管理員覆核'}
+                        </span>
+                      </div>
+                      {c.apiResult?.gov_record?.certificate_no && (
+                        <div className="text-slate-600">
+                          🏛️ 標檢局證書 {c.apiResult.gov_record.certificate_no} ・ {c.apiResult.gov_record.applicant} ・ {c.apiResult.gov_record.cert_status}（{c.apiResult.gov_record.expiry_date}）
+                        </div>
+                      )}
+                      {c.apiResult?.gov_record?.company_name && (
+                        <div className="text-slate-600">
+                          🏛️ 經濟部登記：{c.apiResult.gov_record.company_name}（{c.apiResult.gov_record.status}）
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

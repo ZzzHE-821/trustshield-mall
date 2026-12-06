@@ -40,14 +40,29 @@ export async function verifySourceCertApi(payload) {
       track: 'LOCAL_OFFLINE_ADMIN_QUEUE',
       reason: '尚未連接後端憑證查核 API（VITE_PYTHON_API_URL），已轉入管理員人工覆核佇列（不直接自動給分）。',
       ocr_result: null,
+      gov_record: null,
+      gov_source: null,
     };
   }
-  const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/verify-cert`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  return res.json();
+  try {
+    const res = await fetch(`${ENV.PYTHON_API_URL.replace(/\/$/, '')}/api/verify-cert`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    return {
+      status: 'pending_admin_review',
+      credit_delta: 0,
+      track: 'CERT_API_NETWORK_FALLBACK',
+      reason: `後端政府憑證查核 API 暫時無法連線（${err.message}），已先送入管理員覆核佇列（不直接給分）。`,
+      ocr_result: null,
+      gov_record: null,
+      gov_source: null,
+    };
+  }
 }
 
 export async function createEcpaySandboxOrder(payload) {
