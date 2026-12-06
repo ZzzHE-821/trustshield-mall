@@ -2,7 +2,19 @@ import { initializeApp, getApps } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
+const CUSTOM_API_STORAGE_KEY = 'trustshield_custom_api_url';
+
 export function getEnvVar(key, fallback = '') {
+  if (key === 'VITE_PYTHON_API_URL' && typeof window !== 'undefined') {
+    try {
+      const override = window.localStorage?.getItem(CUSTOM_API_STORAGE_KEY);
+      if (override && /^https?:\/\//i.test(override.trim())) {
+        return override.trim();
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
   if (typeof window !== 'undefined' && window.__ENV__ && window.__ENV__[key]) {
     return String(window.__ENV__[key]).trim();
   }
@@ -14,6 +26,20 @@ export function getEnvVar(key, fallback = '') {
     // ignore
   }
   return fallback;
+}
+
+export function setCustomPythonApiUrl(url = '') {
+  if (typeof window === 'undefined') return;
+  const trimmed = String(url || '').trim().replace(/\/$/, '');
+  try {
+    if (!trimmed) {
+      window.localStorage?.removeItem(CUSTOM_API_STORAGE_KEY);
+    } else if (/^https?:\/\//i.test(trimmed)) {
+      window.localStorage?.setItem(CUSTOM_API_STORAGE_KEY, trimmed);
+    }
+  } catch {
+    // ignore
+  }
 }
 
 export const ENV = {

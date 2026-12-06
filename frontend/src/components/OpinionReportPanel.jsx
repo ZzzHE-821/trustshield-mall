@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Cpu, ExternalLink, ShieldAlert, CheckCircle2, Ban, FileText, Search, X, Sparkles } from 'lucide-react';
 import { extractNerAndBrandReport } from '../engines/nlpComplianceEngine.js';
+import { isCleanExternalOpinion } from '../engines/opinionEngine.js';
 import WordCloudSvg from './WordCloudSvg.jsx';
 
 function PieChartSvg({ counts }) {
@@ -53,21 +54,6 @@ function PieChartSvg({ counts }) {
   );
 }
 
-const SEARCH_URL_REGEX = /(\/search\?|googlesearch\.php|bing\.com\/search|google\.com\/search)/i;
-const NON_REVIEW_TITLE_REGEX = /\[(購機|問題|情報|新聞|販售|徵求|交易|公告|問卦|爆卦|請益|挑選|閒聊)\]/;
-
-function isCleanExternalRecord(o) {
-  if (!o || o.platform === '站內評論') return false;
-  return (
-    (o.crawlerSchemaVersion === 2 ||
-      (Boolean(o.isProductReview) && Array.isArray(o.evaluatedAspects) && o.evaluatedAspects.length > 0)) &&
-    typeof o.url === 'string' &&
-    /^https?:\/\//i.test(o.url.trim()) &&
-    !SEARCH_URL_REGEX.test(o.url) &&
-    !NON_REVIEW_TITLE_REGEX.test(o.sourceTitle || '')
-  );
-}
-
 export default function OpinionReportPanel({
   report,
   entityName = '',
@@ -79,7 +65,7 @@ export default function OpinionReportPanel({
   const [snapshotItem, setSnapshotItem] = useState(null);
 
   const visibleRawRecords = useMemo(
-    () => (report?.rawRecords || []).filter((o) => o.platform === '站內評論' || isCleanExternalRecord(o)),
+    () => (report?.rawRecords || []).filter((o) => o.platform === '站內評論' || isCleanExternalOpinion(o)),
     [report?.rawRecords]
   );
 
@@ -372,7 +358,7 @@ export default function OpinionReportPanel({
 
       {/* 4. 站外原始貼文與留言一比一完整複製區 */}
       {(() => {
-        const externalRecords = visibleRawRecords.filter((o) => isCleanExternalRecord(o));
+        const externalRecords = visibleRawRecords.filter((o) => isCleanExternalOpinion(o));
         const threadMap = new Map();
         externalRecords.forEach((rec) => {
           const key = rec.url || rec.id;

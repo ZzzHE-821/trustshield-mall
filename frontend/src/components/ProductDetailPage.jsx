@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ShieldCheck, Star, Camera, AlertTriangle, Search } from 'lucide-react';
 import { CATEGORY_BENCHMARKS } from '../data/seedData.js';
+import { INTEGRATION_FLAGS } from '../config/env.js';
 import { buildProductOpinionReport, classifyNewBuyerReview } from '../engines/opinionEngine.js';
 import { evaluateSellerTerms } from '../engines/creditEngine.js';
 import { uploadMediaFile } from '../engines/apiClient.js';
 import OpinionReportPanel from './OpinionReportPanel.jsx';
+
+const PRODUCT_IMG_FALLBACK =
+  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='400'><rect width='100%25' height='100%25' fill='%23f1f5f9'/><text x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%2364748b' font-family='sans-serif' font-size='22'>TrustShield 實拍基準圖</text></svg>";
 
 function deriveCleanCrawlKeyword(name = '') {
   const cleaned = String(name || '')
@@ -59,7 +63,13 @@ export default function ProductDetailPage({
   useEffect(() => {
     const cleanKw = deriveCleanCrawlKeyword(product.name || '');
     setCrawlKw(cleanKw);
-    if (!hasValidExternal && onCrawlOpinion && cleanKw && !autoCrawledRef.current.has(product.id)) {
+    if (
+      INTEGRATION_FLAGS.hasPythonApi &&
+      !hasValidExternal &&
+      onCrawlOpinion &&
+      cleanKw &&
+      !autoCrawledRef.current.has(product.id)
+    ) {
       autoCrawledRef.current.add(product.id);
       setCrawling(true);
       onCrawlOpinion(product.id, cleanKw)
@@ -169,8 +179,12 @@ export default function ProductDetailPage({
       <div className="bg-white rounded-2xl border border-slate-200 p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 shadow-sm">
         <div className="lg:col-span-5 space-y-3">
           <img
-            src={product.imageUrl}
+            src={product.imageUrl || PRODUCT_IMG_FALLBACK}
             alt={product.name}
+            onError={(e) => {
+              e.currentTarget.onerror = null;
+              e.currentTarget.src = PRODUCT_IMG_FALLBACK;
+            }}
             className="w-full h-80 object-cover rounded-xl border border-slate-200"
           />
           <div className="bg-slate-900 text-slate-100 rounded-xl p-3.5 text-xs space-y-2">

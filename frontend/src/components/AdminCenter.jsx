@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Scale, FileCheck, Landmark, BookOpen, ShieldAlert, Cpu, Clock, RotateCcw, Globe, Search, Network } from 'lucide-react';
-import { INTEGRATION_FLAGS, ENV } from '../config/env.js';
+import { INTEGRATION_FLAGS, ENV, setCustomPythonApiUrl } from '../config/env.js';
 import { fetchBackendCrawlLogs } from '../engines/apiClient.js';
 import { runInternalStoreNlpAudit } from '../engines/nlpComplianceEngine.js';
 import { evaluateYellowAppealEvidence } from '../engines/yellowAppealEngine.js';
@@ -40,6 +40,7 @@ export default function AdminCenter({
   const [crawlSummary, setCrawlSummary] = useState('');
   const [backendLogs, setBackendLogs] = useState([]);
   const [siteNlpAuditResults, setSiteNlpAuditResults] = useState([]);
+  const [customApiInput, setCustomApiInput] = useState(ENV.PYTHON_API_URL || '');
 
   const yellowAppealSellers = sellers.filter((s) => s.yellowAppealActive);
 
@@ -708,10 +709,29 @@ export default function AdminCenter({
           <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-2 text-xs">
             <h3 className="text-sm font-bold text-slate-900">🔌 外部真實 API 串接狀態總覽</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
-              <div className="p-3 rounded-xl border bg-slate-50">
+              <div className="p-3 rounded-xl border bg-slate-50 space-y-1.5">
                 <div className="text-slate-500">Product Face ID 後端</div>
-                <div className="font-bold mt-1">
+                <div className="font-bold">
                   {INTEGRATION_FLAGS.hasPythonApi ? `✅ ${ENV.PYTHON_API_URL}` : '⚠️ 未設定 VITE_PYTHON_API_URL'}
+                </div>
+                <div className="flex items-center gap-1 pt-1">
+                  <input
+                    type="text"
+                    value={customApiInput}
+                    onChange={(e) => setCustomApiInput(e.target.value)}
+                    placeholder="填入 Render/本機 API 網址"
+                    className="flex-1 min-w-0 px-2 py-1 border border-slate-300 rounded bg-white text-[11px] font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomPythonApiUrl(customApiInput);
+                      window.location.reload();
+                    }}
+                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-semibold shrink-0"
+                  >
+                    套用並重載
+                  </button>
                 </div>
               </div>
               <div className="p-3 rounded-xl border bg-slate-50">

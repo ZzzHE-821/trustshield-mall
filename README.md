@@ -1,12 +1,18 @@
-# 盾信電商 TrustShield Mall — 全流程真實防禦閉環系統（零假資料純淨版）
+# 盾信電商 TrustShield Mall — 全流程真實防禦閉環系統
 
-本專案依據《電商信任與防禦閉環 SOP》與您的 **Product Face ID 6 面深度以圖搜圖＋OpenCV 部件規格鑑識系統** 建立，已全面移除任何預先寫死的假商品、假評分與假訂單——**賣家預設從 60 分🔵藍燈沙盒、0 商品、未通過 eKYC 起步，所有分數、上架與撥款皆由真實操作與掃描驅動**。
+- **永久公開展示網頁（GitHub Pages）**：https://zzzhe-821.github.io/trustshield-mall/
+- **GitHub 專案倉庫**：https://github.com/ZzzHE-821/trustshield-mall
+
+本專案依據《電商信任與防禦閉環四階段 SOP》與 **Product Face ID 6 面以圖搜圖＋OpenCV 部件規格鑑識系統** 建立：
+- **新進註冊賣家預設從 60 分🔵藍燈沙盒、0 商品起步**，通過 eKYC 雙重驗證與掃描上架後即透過 `/api/state` 跨瀏覽器同步顯示於買家前台「進駐認證與新星賣家櫥窗」。
+- **真實輿情過濾與摘要**：後端爬蟲專抓 PTT／Dcard／Threads／Mobile01／台灣新聞針對商品品質本體的實測評價，過濾購機詢問與無關推文後產出重點摘要與原文連結。
 
 ## 專案目錄結構
 
-- `frontend/`：Vite + React + Tailwind CSS 前端平台（含雙向 Firebase Firestore 即時同步、eKYC 前置鏡頭活體驗證、強制 Product Face ID 上架閘門、綠界沙盒簽章收銀台、雙軌退貨與開箱異常自動立案）
-- `backend/`：FastAPI 後端服務（整合 Product Face ID 6 面 OpenCV 鑑識、`/api/verify-cert` 三軌憑證查核、`/api/ecpay/create-order` & `/api/ecpay/callback` 綠界 SHA-256 簽章、`/api/crawl-opinion` 即時爬蟲、`/api/settlement/run` 動態圈存與 T+15 結算排程）
-- `crawler/`：PTT / Dcard / Threads 站外輿情爬蟲與 Gemini 語意過濾排程（GitHub Actions 每 6 小時自動執行）
+- `frontend/`：Vite + React + Tailwind CSS 前端平台（含 `/api/state` 跨瀏覽器共享資料庫同步與 Firestore 雙向備援、eKYC 活體驗證、APP 防偽相機摩爾紋／陀螺儀／GPS 浮水印、強制 Product Face ID 上架閘門、綠界沙盒簽章、圖論裝置指紋反詐欺、雙軌退貨與黃燈 72 小時舉證仲裁）
+- `backend/`：FastAPI 後端服務（整合 Product Face ID 6 面 OpenCV 鑑識、`/api/verify-cert` 三軌憑證查核、`/api/ecpay/create-order` & `/api/ecpay/callback` 綠界 SHA-256 簽章、`/api/crawl-opinion` 實測評價爬蟲、`/api/state` 共享狀態同步、`/api/settlement/run` 動態圈存與 T+15 結算排程）
+- `crawler/`：PTT / Dcard / Threads / Mobile01 / 台灣新聞商品實測評價爬蟲與語意過濾摘要引擎
+- `.github/workflows/deploy-pages.yml`：推送到 `main` 即自動建置並發布至 GitHub Pages
 - `firestore.rules`：正式 Firestore 安全規則
 
 ---
@@ -41,6 +47,8 @@
 
 ---
 
-## 若瀏覽器曾留存舊版模擬資料
+## 若瀏覽器曾留存舊版快取資料或想切換遠端後端
 
-請登入 `admin@demo.com` →「結算排程、API 與重置」→ 點擊 **「重置全站為全新未掃描空白狀態」**（新版已切換至 `trustshield_mall_state_v2` 儲存鍵，首次開啟即為純淨空白狀態）。
+請登入管理員帳號（`admin@demo.com` / `demo1234`）→「系統與API狀態」：
+- 點擊 **「重置為預設初始資料」** 可清空舊資料並同步重置 `/api/state`。
+- 若從公開 GitHub Pages 網址操作，亦可直接在「Product Face ID 後端」欄位貼入您的 Render 雲端或本機 FastAPI 網址並點選「套用並重載」。

@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
-import { Store, PackageCheck, RotateCcw, Camera, MessageSquare, Upload, X, Sparkles } from 'lucide-react';
+import { Store, PackageCheck, RotateCcw, Camera, MessageSquare, Upload, X, Sparkles, Search } from 'lucide-react';
 import { uploadMediaFile } from '../engines/apiClient.js';
 import ProductScannerModal from './ProductScannerModal.jsx';
+
+const CARD_IMG_FALLBACK =
+  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='400'><rect width='100%25' height='100%25' fill='%23f1f5f9'/><text x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%2364748b' font-family='sans-serif' font-size='20'>TrustShield 實拍商品</text></svg>";
 
 export default function BuyerDashboard({
   currentUser,
@@ -23,6 +26,8 @@ export default function BuyerDashboard({
 }) {
   const [tab, setTab] = useState('mall'); // 'mall' | 'orders'
   const [selectedSellerFilter, setSelectedSellerFilter] = useState('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [lightFilter, setLightFilter] = useState('ALL');
   const [qtyByProduct, setQtyByProduct] = useState({});
   const [returnModalOrder, setReturnModalOrder] = useState(null);
   const [returnItemId, setReturnItemId] = useState('');
@@ -47,10 +52,19 @@ export default function BuyerDashboard({
     return c && c.light.key !== 'RED' && p.scanPassed && p.scanScore !== null;
   });
 
-  const filteredProducts =
-    selectedSellerFilter === 'ALL'
-      ? visibleProducts
-      : visibleProducts.filter((p) => p.sellerId === selectedSellerFilter);
+  const qLower = searchQuery.trim().toLowerCase();
+  const filteredProducts = visibleProducts.filter((p) => {
+    if (selectedSellerFilter !== 'ALL' && p.sellerId !== selectedSellerFilter) return false;
+    const credit = sellerCreditMap[p.sellerId];
+    if (lightFilter !== 'ALL' && credit?.light?.key !== lightFilter) return false;
+    if (qLower) {
+      const sName = (sellers.find((s) => s.id === p.sellerId)?.name || '').toLowerCase();
+      if (!String(p.name || '').toLowerCase().includes(qLower) && !sName.includes(qLower)) {
+        return false;
+      }
+    }
+    return true;
+  });
 
   const myOrders = orders.filter((o) => o.buyerId === currentUser.id);
   const myReturns = returns.filter((r) => r.buyerId === currentUser.id);
@@ -229,6 +243,42 @@ export default function BuyerDashboard({
             </div>
           </div>
 
+          {/* Search & Five-Light Tier Filter Bar */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜尋商品名稱或認證賣家名稱..."
+                className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-sky-500"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {[
+                { key: 'ALL', label: '全部燈號' },
+                { key: 'GOLD', label: '🌟 金盾' },
+                { key: 'GREEN', label: '🟢 綠燈' },
+                { key: 'BLUE', label: '🔵 藍燈沙盒' },
+                { key: 'YELLOW', label: '🟡 黃燈觀察' },
+              ].map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setLightFilter(opt.key)}
+                  className={`px-2.5 py-1.5 rounded-lg border font-semibold transition ${
+                    lightFilter === opt.key
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {filteredProducts.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center max-w-2xl mx-auto space-y-3 shadow-sm">
               <div className="w-12 h-12 rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center mx-auto">
@@ -257,8 +307,12 @@ export default function BuyerDashboard({
                   >
                     <div className="relative cursor-pointer" onClick={() => onSelectProduct(product.id)}>
                       <img
-                        src={product.imageUrl}
+                        src={product.imageUrl || CARD_IMG_FALLBACK}
                         alt={product.name}
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = CARD_IMG_FALLBACK;
+                        }}
                         className="w-full h-52 object-cover"
                       />
                       <button
@@ -431,15 +485,27 @@ export default function BuyerDashboard({
                       </>
                     )}
 
-                    {order.shippingStatus !== 'pending_shipment' && (
-                      <button
-                        type="button"
-                        onClick={() => openReturnModal(order)}
-                        className="px-3.5 py-1.5 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold inline-flex items-center gap-1"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" /> 申請單品退貨
-                      </button>
-                    )}
+                    {order.shippingStatus !== 'pending_shipment' &&
+                      (() => {
+                        const existingOpenReturn = activeReturns.find((r) => r.orderId === order.id);
+                        return existingOpenReturn ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenReturnChat(existingOpenReturn.id)}
+                            className="px-3.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold inline-flex items-center gap-1"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" /> 查看進行中退貨單 ({existingOpenReturn.id}) →
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openReturnModal(order)}
+                            className="px-3.5 py-1.5 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold inline-flex items-center gap-1"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" /> 申請單品退貨
+                          </button>
+                        );
+                      })()}
                   </div>
                 </div>
               ))

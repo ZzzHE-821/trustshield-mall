@@ -120,12 +120,11 @@ export default function SellerCenter({
   const hasSavedTermsBonus = creditState.auditEntries.some((a) => a.ruleCode === 'FRIENDLY_TERMS');
   const hasScannedProduct = myProducts.some((p) => p.scanPassed && p.scanScore !== null);
 
-  const handleCertFile = (e) => {
+  const handleCertFile = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setCertImage(String(reader.result || ''));
-    reader.readAsDataURL(file);
+    const uploaded = await uploadMediaFile(file);
+    setCertImage(uploaded?.url || '');
   };
 
   const handleCertSubmit = async (e) => {
@@ -568,7 +567,11 @@ export default function SellerCenter({
                     <div key={c.id} className="flex items-center justify-between text-[11px] bg-slate-50 px-2.5 py-1.5 rounded">
                       <span>[{c.certType}] {c.certNumber}</span>
                       <span className="font-bold">
-                        {c.status === 'verified' ? '✅ 通過 (+10分)' : c.status === 'rejected' ? '❌ 駁回' : '⏳ 待管理員覆核'}
+                        {c.status === 'verified'
+                          ? `✅ 通過 (+${c.apiResult?.credit_delta ?? (c.certType === 'GOOGLE_MAPS' ? 5 : 10)}分)`
+                          : c.status === 'rejected'
+                            ? '❌ 駁回'
+                            : '⏳ 待管理員覆核'}
                       </span>
                     </div>
                   ))}

@@ -225,6 +225,27 @@ export async function classifyNewBuyerReview(text, rating) {
   return classifySingleOpinionLocal(text, rating);
 }
 
+const SEARCH_URL_REGEX = /(\/search\?|googlesearch\.php|bing\.com\/search|google\.com\/search)/i;
+const NON_REVIEW_TITLE_REGEX = /\[(購機|問題|情報|新聞|販售|徵求|交易|公告|問卦|爆卦|請益|挑選|閒聊)\]/;
+
+/**
+ * Shared guard ensuring legacy search-page or unfiltered external chatter rows
+ * never pollute report deductions, word clouds, pie charts, or summary cards.
+ */
+export function isCleanExternalOpinion(o) {
+  if (!o || o.platform === '站內評論') return false;
+  return (
+    (o.crawlerSchemaVersion === 2 ||
+      (Boolean(o.isProductReview) &&
+        Array.isArray(o.evaluatedAspects) &&
+        o.evaluatedAspects.length > 0)) &&
+    typeof o.url === 'string' &&
+    /^https?:\/\//i.test(o.url.trim()) &&
+    !SEARCH_URL_REGEX.test(o.url) &&
+    !NON_REVIEW_TITLE_REGEX.test(o.sourceTitle || '')
+  );
+}
+
 /**
  * Aggregate a product's site + PTT/Dcard/Threads opinion records into:
  * - deduction (0..10), blockedSavings, formulaBreakdown
@@ -233,6 +254,9 @@ export async function classifyNewBuyerReview(text, rating) {
  * - Full raw data rows
  */
 export function buildProductOpinionReport(opinions = []) {
+  const cleanedOpinions = (opinions || []).filter(
+    (o) => o && (o.platform === '站內評論' || isCleanExternalOpinion(o))
+  );
   const counts = {
     positive_strong: 0,
     positive_mild: 0,
@@ -245,7 +269,7 @@ export function buildProductOpinionReport(opinions = []) {
   const rejectedRecords = [];
   let ghostbannedCount = 0;
 
-  for (const item of opinions) {
+  for (const item of cleanedOpinions) {
     if (item.ghostbanned) {
       ghostbannedCount += 1;
       continue;
@@ -323,6 +347,6 @@ export function buildProductOpinionReport(opinions = []) {
     },
     rejectedRecords,
     wordCloud,
-    rawRecords: opinions.filter((o) => !o.ghostbanned),
+    rawRecords: cleanedOpinions.filter((o) => !o.ghostbanned),
   };
 }

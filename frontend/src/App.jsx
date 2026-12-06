@@ -1363,6 +1363,7 @@ export default function App() {
   const handleReviewCert = (certId, approved) => {
     const cert = state.certSubmissions.find((c) => c.id === certId);
     if (!cert) return;
+    const gainedDelta = cert.certType === 'GOOGLE_MAPS' ? 5 : 10;
     setState((prev) => {
       const nextLogs = [...prev.creditLogs];
       if (approved) {
@@ -1371,7 +1372,7 @@ export default function App() {
           sellerId: cert.sellerId,
           ruleCode: 'SOURCE_CERT',
           title: `源頭憑證人工覆核通過（${cert.certType} ${cert.certNumber}）`,
-          delta: 10,
+          delta: gainedDelta,
           evidence: '管理員核對印鑑、統編與效期通過',
           timestamp: new Date().toISOString(),
         });
@@ -1386,8 +1387,8 @@ export default function App() {
           pushNotification({
             targetRole: 'seller',
             targetSellerId: cert.sellerId,
-            title: approved ? `憑證審核通過 (+10 分)` : `憑證審核駁回`,
-            message: `${cert.certType} (${cert.certNumber}) ${approved ? '已核准並加計 10 分' : '未通過核對，請重新補件'}。`,
+            title: approved ? `憑證審核通過 (+${gainedDelta} 分)` : `憑證審核駁回`,
+            message: `${cert.certType} (${cert.certNumber}) ${approved ? `已核准並加計 ${gainedDelta} 分` : '未通過核對，請重新補件'}。`,
           }),
           ...prev.notifications,
         ],
