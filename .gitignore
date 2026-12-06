@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+backend/seller_reports/*.json
+backend/scan_report.json
+backend/buyer_verification_report.json
+backend/crawl_history.json
+backend/app_state.json
+backend/forensic_vault/*.json
+crawler/dry_run_output.json
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+frontend/.env
+frontend/.env.local
+backend/.env
+crawler/.env
+*firebase-adminsdk*.json
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/*.log

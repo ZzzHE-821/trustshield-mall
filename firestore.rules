@@ -1,0 +1,27 @@
+rules:
+  version: '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Shared app state document for authenticated users
+    match /trustshield_app/main_state {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // Per-product crawled opinion reports written by GitHub Actions Admin SDK
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    match /sellers/{sellerId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    match /credit_logs/{logId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+  }
+}

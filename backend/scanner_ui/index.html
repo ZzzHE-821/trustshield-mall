@@ -1,0 +1,2130 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Product Face ID - 深度以圖搜圖 ‧ 精準充電孔/鏡頭/側鍵/螢幕規格鑑識系統</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd" defer></script>
+    <style>
+        :root { --primary: #00e5ff; --success: #30d158; --warning: #ff9f0a; --danger: #ff453a; --gold: #ffd60a; --ring-size: 56vmin; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        body { background: #000; color: #fff; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; }
+        .screen { position: absolute; z-index: 100; background: rgba(8,8,10,0.97); width: 100%; height: 100%; display: none; flex-direction: column; align-items: center; justify-content: flex-start; padding: 14px 12px; text-align: center; overflow-y: auto; }
+        .setup-card { background: #141416; padding: 18px; border-radius: 18px; width: 100%; max-width: 650px; border: 1px solid #2c2c2e; margin: auto; }
+        .mode-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; background: #0a0a0c; padding: 5px; border-radius: 12px; border: 1px solid #2c2c2e; margin-bottom: 10px; }
+        .mode-tab { padding: 9px; border-radius: 8px; font-size: 13.5px; font-weight: bold; cursor: pointer; color: #8e8e93; border: 1px solid transparent; }
+        .mode-tab.active-seller { background: rgba(0,229,255,0.15); color: var(--primary); border-color: var(--primary); }
+        .mode-tab.active-buyer { background: rgba(48,209,88,0.15); color: var(--success); border-color: var(--success); }
+        .unified-standard-banner { background: #0d161e; border: 1px solid var(--success); border-radius: 10px; padding: 9px 11px; margin-bottom: 10px; text-align: left; font-size: 11.5px; line-height: 1.5; color: #d1f7dc; }
+        .runtime-health { border: 1px solid #3d4c5d; background: #111923; color: #d8e8f5; padding: 7px 10px; border-radius: 8px; font-size: 11px; margin-bottom: 10px; text-align: left; }
+        .runtime-health.ok { border-color: #237748; color: #bbf7d0; }
+        .runtime-health.bad { border-color: #9b3b30; color: #ffc7c2; }
+        h1 { font-size: 18px; margin-bottom: 4px; color: #fff; font-weight: 700; }
+        p.subtitle { color: #98989d; font-size: 11.5px; margin-bottom: 8px; line-height: 1.4; }
+        label.field-label { display: block; text-align: left; font-size: 12px; color: #ccc; margin-bottom: 4px; font-weight: 600; }
+        select, input, button { width: 100%; padding: 9px; margin-bottom: 8px; border-radius: 9px; border: 1px solid #3a3a3c; font-size: 13px; }
+        select, input { background: #0a0a0c; color: #fff; outline: none; }
+        button { background: var(--success); color: #000; font-weight: 700; cursor: pointer; border: none; transition: 0.15s; }
+        button:active { transform: scale(0.98); }
+        button:disabled { opacity: 0.45; cursor: not-allowed; background: #2c2c2e; color: #8e8e93; }
+        .btn-buyer { background: var(--primary); color: #000; }
+        .btn-secondary { background: #2c2c2e; color: #fff; }
+        .chip { background: #242426; border: 1px solid #3a3a3c; color: #e5e5ea; padding: 4px 10px; border-radius: 14px; font-size: 11px; cursor: pointer; }
+        .chip:hover, .chip.active-preset { border-color: var(--success); color: var(--success); background: rgba(48,209,88,0.14); }
+
+        .face-config-panel { background: #111820; border: 1px solid #2e4a62; border-radius: 10px; padding: 10px; margin-bottom: 10px; text-align: left; }
+        .face-check-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+        .face-check-item { display: flex; align-items: center; gap: 5px; background: #0a0f14; border: 1px solid #2c3e50; padding: 5px 7px; border-radius: 7px; font-size: 11px; cursor: pointer; }
+        .face-check-item input { width: 14px; height: 14px; margin: 0; accent-color: var(--success); }
+
+        .model3d-panel { background: #10161d; border: 1px solid var(--primary); border-radius: 10px; padding: 10px; margin-bottom: 10px; text-align: left; }
+        #model3d-host { width: 100%; height: 160px; background: radial-gradient(circle, #182432, #07090d); border: 1px solid #36506a; border-radius: 8px; overflow: hidden; position: relative; margin: 6px 0; display: none; align-items: center; justify-content: center; }
+        .model3d-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+        .model3d-actions button { margin: 0; padding: 7px; font-size: 11.5px; }
+
+        .official-ref-upload { background: #10161d; border: 1.5px solid var(--primary); border-radius: 10px; padding: 10px; margin-bottom: 10px; text-align: left; }
+        .official-ref-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+        .official-ref-item { display: flex; align-items: center; gap: 7px; background: #0a0f14; border: 1px solid #2c3e50; border-radius: 7px; padding: 5px; min-width: 0; transition: 0.2s; }
+        .official-ref-item.required-missing { border-color: var(--warning); background: rgba(255, 159, 10, 0.07); }
+        .official-ref-item.uploaded-ok { border-color: var(--success); background: rgba(48, 209, 88, 0.08); }
+        .official-ref-item.disabled-face { opacity: 0.35; pointer-events: none; }
+        .official-ref-item img { width: 42px; height: 42px; object-fit: contain; background: #18222c; border-radius: 5px; flex-shrink: 0; border: 1px solid #3a506b; }
+        .official-ref-item label { color: #d9e5ef; font-size: 10.5px; flex: 1; cursor: pointer; line-height: 1.3; }
+        .official-ref-item input { display: none; }
+        .official-ref-item .ref-state { color: #ffbd4a; font-size: 9.5px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        .baseline-summary-card { background: #101c16; border: 1px solid var(--success); border-radius: 10px; padding: 10px; text-align: left; margin-bottom: 8px; }
+        .baseline-row { font-size: 11.5px; color: #ddd; margin-bottom: 3px; display: flex; justify-content: space-between; }
+        .baseline-mini-thumbs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 5px; }
+        .baseline-mini-thumbs div { background: #1a1a1a; border: 1px solid #333; border-radius: 4px; padding: 2px; text-align: center; font-size: 8.5px; color: #aaa; }
+        .baseline-mini-thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 3px; display: block; }
+
+        #scanner-screen { display: none; width: 100%; height: 100%; position: relative; background: #000; }
+        video { width: 100%; height: 100%; object-fit: cover; position: absolute; top: 0; left: 0; z-index: 1; }
+        video.mirrored { transform: scaleX(-1); }
+        #watermark-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; overflow: hidden; opacity: 0.35; }
+        .watermark-text { position: absolute; color: rgba(255,255,255,0.85); font-family: monospace; font-size: 10.5px; font-weight: bold; white-space: nowrap; transform: rotate(-25deg); border: 1px dashed rgba(48,209,88,0.4); padding: 2px 6px; border-radius: 4px; background: rgba(0,0,0,0.3); }
+        .mask-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 3; background: radial-gradient(circle at 50% 42%, transparent calc(var(--ring-size) / 2 - 14px), rgba(0,0,0,0.90) calc(var(--ring-size) / 2 - 2px)); }
+        .mask-overlay.error { background: radial-gradient(circle at 50% 42%, rgba(255,69,58,0.22) calc(var(--ring-size) / 2 - 14px), rgba(45,0,0,0.95) calc(var(--ring-size) / 2 - 2px)); }
+        #faceid-ring-wrap { position: absolute; top: 42%; left: 50%; transform: translate(-50%, -50%); width: var(--ring-size); height: var(--ring-size); z-index: 4; pointer-events: none; display: flex; align-items: center; justify-content: center; }
+        #faceid-ring-canvas { width: 100%; height: 100%; }
+        #bounding-box { position: absolute; border: 2.5px solid var(--success); border-radius: 12px; z-index: 4; box-shadow: 0 0 16px rgba(48,209,88,0.4) inset; display: none; pointer-events: none; }
+        #bounding-box.paused { border-color: var(--warning); border-style: dashed; }
+        #bounding-box.error { border-color: var(--danger); }
+        #bounding-box::after { content: '🎯 剛性商品與特徵檢驗通過 (請按下方確認鍵)'; position: absolute; top: -22px; left: 0; background: var(--success); color: #000; font-size: 10px; font-weight: bold; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+        #bounding-box.paused::after { content: '🚫 請對準上傳之商品背景圖輪廓'; background: var(--warning); color: #000; }
+        #bounding-box.error::after { content: '🚨 偵測到純人像或錯誤物體 (鎖死 0% 禁止跑條)'; background: var(--danger); color: #fff; }
+
+        .ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 5; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 1vh 10px 1.2vh 10px; pointer-events: none; }
+        .top-bar { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; max-width: 650px; }
+        .compare-1to1-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(18,22,28,0.92); border: 1px solid #3a3a3c; padding: 5px 10px; border-radius: 12px; width: 100%; pointer-events: auto; }
+        .cad-Compare-unit { display: flex; align-items: center; gap: 6px; }
+        .cad-Compare-unit canvas, .cad-Compare-unit img { width: 48px; height: 48px; border-radius: 7px; border: 1.5px solid var(--success); background: #080d14; object-fit: contain; flex-shrink: 0; }
+        .cad-unit-title { font-size: 10.5px; font-weight: bold; color: var(--success); text-align: left; }
+        .cad-unit-sub { font-size: 9px; color: #aeaeb2; font-family: monospace; text-align: left; }
+        .vs-pill { background: rgba(48,209,88,0.15); border: 1px solid var(--success); color: #fff; padding: 4px 9px; border-radius: 14px; font-size: 11px; font-weight: bold; font-family: monospace; cursor: pointer; }
+        .status-badge { background: rgba(0,0,0,0.82); padding: 4px 14px; border-radius: 25px; font-size: 12.5px; border: 1px solid var(--success); color: var(--success); font-weight: 600; }
+        .angle-hud { font-family: monospace; font-size: 10.5px; color: #d1d1d6; background: rgba(0,0,0,0.80); padding: 3px 9px; border-radius: 7px; border: 1px solid #3a3a3c; }
+        .center-hud { position: absolute; top: 42%; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; width: 76%; pointer-events: none; }
+        .faceid-phase-tag { background: rgba(0,0,0,0.78); border: 1px solid rgba(48,209,88,0.55); padding: 3px 11px; border-radius: 18px; font-size: 11px; color: var(--success); margin-bottom: 3px; font-weight: 600; }
+        .percentage-text { font-size: 34px; font-weight: 800; text-shadow: 0 2px 12px rgba(0,0,0,0.95); }
+        .match-score { font-size: 11px; color: #fff; font-family: monospace; background: rgba(0,0,0,0.82); padding: 3px 9px; border-radius: 7px; margin-top: 3px; border: 1px solid rgba(255,255,255,0.2); }
+        .bottom-bar { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 580px; gap: 4px; }
+        #confirm-face-btn { pointer-events: auto; width: min(100%, 460px); padding: 10px 14px; margin: 1px 0; border-radius: 16px; border: 1.5px solid #555; background: #252528; color: #a1a1aa; font-size: 13px; font-weight: 800; }
+        #confirm-face-btn.ready { background: var(--success); border-color: #9effb8; color: #051409; box-shadow: 0 0 20px rgba(48,209,88,0.5); transform: scale(1.02); }
+        .warning-text { color: #fff; font-size: 11.5px; font-weight: 600; opacity: 0; background: rgba(255,159,10,0.95); padding: 3px 12px; border-radius: 15px; }
+        .paused .warning-text { opacity: 1; color: #000; }
+        .error .warning-text { opacity: 1; background: rgba(255,69,58,0.95); color: #fff; }
+        .instruction { font-size: 12px; font-weight: 600; background: rgba(20,20,22,0.90); padding: 4px 10px; border-radius: 10px; border: 1px solid #3a3a3c; }
+        .angle-slots { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; width: 100%; background: rgba(18,18,20,0.94); padding: 5px; border-radius: 12px; border: 1px solid #2c2c2e; }
+        .slot { display: flex; flex-direction: column; align-items: center; justify-content: center; background: #242426; border: 2px solid #3a3a3c; border-radius: 8px; padding: 2px; min-height: 48px; }
+        .slot.active { border-color: var(--primary); background: rgba(0,229,255,0.12); }
+        .slot.done { border-color: var(--success); background: rgba(48,209,88,0.14); }
+        .slot img { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; display: none; }
+        .slot.done img { display: block; }
+        .slot-title { font-size: 8.5px; font-weight: bold; color: #aeaeb2; white-space: nowrap; }
+
+        #analyzing-overlay { display: none; position: fixed; inset: 0; z-index: 300; background: rgba(6, 10, 15, 0.94); flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center; }
+        .spinner { border: 4px solid rgba(255,255,255,0.12); border-left-color: var(--primary); border-radius: 50%; width: 48px; height: 48px; animation: spin 0.9s linear infinite; margin-bottom: 14px; }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+
+        .report-card { background: #141416; padding: 16px; border-radius: 16px; width: 100%; max-width: 980px; border: 1px solid #2c2c2e; margin: 8px auto; text-align: left; }
+        .reverify-banner { background: linear-gradient(90deg, #0d2137, #14281d); border: 1px solid var(--primary); border-radius: 10px; padding: 9px 12px; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; }
+        .score-banner { display: flex; align-items: center; justify-content: space-between; background: #1c1c1e; padding: 12px 14px; border-radius: 12px; margin-bottom: 10px; border-left: 6px solid var(--success); }
+        .score-number { font-size: 34px; font-weight: 900; color: var(--success); }
+        .verdict-tag { display: inline-block; padding: 4px 10px; border-radius: 16px; font-weight: bold; font-size: 11.5px; margin-bottom: 3px; }
+        .wear-panel { background: #181920; border: 1px solid #3a4b5c; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+        .wear-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+        .wear-box { background: #101218; padding: 7px; border-radius: 7px; text-align: center; border: 1px solid #283040; }
+        .wear-box .w-title { font-size: 10px; color: #9aa8b8; }
+        .wear-box .w-val { font-size: 13.5px; font-weight: bold; margin-top: 2px; font-family: monospace; }
+        .biometric-report-grid { display: grid; grid-template-columns: 155px 1fr; gap: 10px; background: #1b1b1e; border: 1px solid #333; border-radius: 10px; padding: 10px; margin-bottom: 10px; align-items: center; }
+        .radar-box { text-align: center; display: flex; flex-direction: column; align-items: center; }
+        .radar-box canvas { width: 136px; height: 136px; background: #0c0f14; border-radius: 50%; border: 1px solid #2c3e50; }
+        .bio-stats-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+        .bio-stats-table td { padding: 4px 6px; border-bottom: 1px solid #2a2a2e; color: #ddd; }
+        .bio-stats-table td.val { font-family: monospace; font-weight: bold; color: var(--success); text-align: right; }
+        .compare-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 10.5px; background: #1a1a1c; border-radius: 8px; overflow: hidden; }
+        .compare-table th { background: #242426; color: var(--primary); padding: 7px 4px; text-align: center; border-bottom: 1px solid #333; }
+        .compare-table td { padding: 5px 4px; text-align: center; border-bottom: 1px solid #2a2a2c; color: #ddd; font-family: monospace; vertical-align: middle; line-height: 1.38; }
+        .compare-table img { width: 44px; height: 44px; object-fit: contain; border-radius: 5px; border: 1px solid #444; background: #080d14; }
+        .bonus-pill { display: inline-block; background: rgba(48,209,88,0.16); color: #6bff95; border: 1px solid rgba(48,209,88,0.45); padding: 1px 5px; border-radius: 4px; font-size: 9.5px; margin: 1px 0; }
+        .penalty-pill { display: inline-block; background: rgba(255,69,58,0.18); color: #ff8a82; border: 1px solid rgba(255,69,58,0.5); padding: 1px 5px; border-radius: 4px; font-size: 9.5px; margin: 1px 0; }
+        .lens-tag { display: inline-block; background: rgba(0,229,255,0.15); color: var(--primary); border: 1px solid rgba(0,229,255,0.45); padding: 1px 5px; border-radius: 4px; font-size: 9px; font-weight: bold; }
+        .Lens-err-tag { display: inline-block; background: rgba(255,69,58,0.2); color: #ff8a82; border: 1px solid var(--danger); padding: 1px 5px; border-radius: 4px; font-size: 9px; font-weight: bold; }
+        .issue-list { background: #16181d; border: 1px solid #3a4b5c; border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+        .issue-item { font-size: 11.5px; color: #d8e8f5; margin-bottom: 6px; line-height: 1.5; border-bottom: 1px dashed #2a2e38; padding-bottom: 4px; }
+        .thumb-gallery { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 10px; }
+        .thumb-card { background: #1c1c1e; padding: 4px; border-radius: 7px; border: 1px solid #3a3a3c; text-align: center; }
+        .thumb-card img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; }
+        .thumb-card .t-name { display: block; font-size: 9.5px; color: #ddd; margin-top: 2px; font-weight: bold; }
+        .thumb-card .t-score { display: block; font-size: 9.5px; font-family: monospace; }
+        pre { background: #0a0a0c; color: var(--success); padding: 8px; border-radius: 8px; overflow-x: auto; max-height: 120px; font-size: 10.5px; border: 1px solid #2c2c2e; margin-bottom: 8px; }
+    </style>
+</head>
+<body>
+    <div id="analyzing-overlay">
+        <div class="spinner"></div>
+        <h2 style="font-size:17px; color:var(--primary); margin-bottom:6px;">🔎 正在執行「深度以圖搜圖與部件規格鑑識」...</h2>
+        <p style="font-size:12px; color:#ccc; max-width:480px; line-height:1.55;">
+            1. 智慧分離暖光白色/銀色機身與真人皮膚（不誤殺暖光白手機、嚴格攔截純人像）<br>
+            2. 側面金屬窄框水平寬度自適應對齊 ＋ 25 組跨長寬比 (sx, sy) 滑動視窗檢索<br>
+            3. 精準檢測背面鏡頭島、側邊按鍵波形、正面抗反光光學表面與底部 Type-C 充電孔內核反差
+        </p>
+    </div>
+
+    <div id="setup-screen" class="screen" style="display:flex;">
+        <div class="setup-card">
+            <h1>🟢 Product Face ID — 深度以圖搜圖與精準部件規格鑑識系統</h1>
+            <p class="subtitle">已整合至盾信電商平台：賣家建檔掃描達 60 分即自動傳回商城放行上架，買家亦可啟動開箱驗貨</p>
+            <div id="runtime-health" class="runtime-health ok">⚡ 系統已啟動！正在檢查 OpenCV 視覺核心...</div>
+
+            <div class="mode-tabs">
+                <div class="mode-tab active-seller" id="tab-seller" onclick="switchOperationMode('SELLER')">📤 第二階段：賣家採集建檔 (必傳所選面向圖片)</div>
+                <div class="mode-tab" id="tab-buyer" onclick="switchOperationMode('BUYER')">📥 第三階段：買家開箱驗貨</div>
+            </div>
+
+            <div class="unified-standard-banner">
+                <strong style="color:var(--success);">🔎 深度規格鑑識核心：</strong><br>
+                1. 側面金屬窄框寬度自適應對齊 ＋ 剛性雙平行金屬邊界直線度 ＋ 電源鍵波形與局部凹槽結構。<br>
+                2. 正面螢幕中心區抗反光噪點內核平滑度 ＋ 面板光學對稱度 ＋ 背面鏡頭模組樣式鑑識。
+            </div>
+
+            <div id="seller-setup-panel">
+                <label class="field-label">1. 選擇商品大類：</label>
+                <select id="item-type" onchange="onCategoryChange()">
+                    <option value="cell phone" data-name="智慧型手機" data-default-model="iPhone 15">📱 智慧型手機 / 手機殼配件</option>
+                    <option value="cup" data-name="杯子/馬克杯" data-default-model="馬克杯">☕ 馬克杯 / 隨行杯 / 飲料杯</option>
+                    <option value="bottle" data-name="瓶裝商品/飲料瓶" data-default-model="飲料瓶/保溫瓶">🍾 水壺 / 飲料瓶 / 保溫瓶 / 香水</option>
+                    <option value="laptop" data-name="筆記型電腦" data-default-model="MacBook Air">💻 筆記型電腦 / 平板電腦</option>
+                    <option value="mouse" data-name="電腦滑鼠" data-default-model="電競滑鼠">🖱️ 電腦滑鼠 / 電競滑鼠</option>
+                    <option value="remote" data-name="遙控器/手把" data-default-model="遊戲手把">🎮 遊戲手把 / 遙控器</option>
+                    <option value="book" data-name="書籍/盒裝商品" data-default-model="盒裝商品">📦 書籍 / 3C外盒 / 盒裝商品</option>
+                    <option value="other" data-name="自訂商品" data-default-model="自訂商品">✨ 其他自訂商品</option>
+                </select>
+
+                <label class="field-label">2. 輸入確切【商品名稱或型號】：</label>
+                <input type="text" id="item-model" value="iPhone 15" placeholder="例如：iPhone 15、iPhone 15 Pro、馬克杯...">
+
+                <div class="face-config-panel">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                        <strong style="font-size:12px; color:var(--gold);">🎯 3. 選擇掃描面數模式：</strong>
+                        <div style="display:flex; gap:6px;">
+                            <span class="chip active-preset" id="preset-btn-6" onclick="setFacePreset([0,1,2,3,4,5], 'preset-btn-6')">🟢 6面掃描</span>
+                            <span class="chip" id="preset-btn-4" onclick="setFacePreset([0,1,2,3], 'preset-btn-4')">🟢 4面掃描</span>
+                            <span class="chip" id="preset-btn-2" onclick="setFacePreset([0,2], 'preset-btn-2')">🟢 2面掃描</span>
+                            <span class="chip" id="preset-btn-1" onclick="setFacePreset([0], 'preset-btn-1')">🟢 1面掃描</span>
+                        </div>
+                    </div>
+                    <div class="face-check-grid" id="face-check-grid">
+                        <label class="face-check-item"><input type="checkbox" value="0" checked onchange="rebuildActiveScanSteps()"> <span>1.背面</span></label>
+                        <label class="face-check-item"><input type="checkbox" value="1" checked onchange="rebuildActiveScanSteps()"> <span>2.右側</span></label>
+                        <label class="face-check-item"><input type="checkbox" value="2" checked onchange="rebuildActiveScanSteps()"> <span>3.正面</span></label>
+                        <label class="face-check-item"><input type="checkbox" value="3" checked onchange="rebuildActiveScanSteps()"> <span>4.左側</span></label>
+                        <label class="face-check-item"><input type="checkbox" value="4" checked onchange="rebuildActiveScanSteps()"> <span>5.正頂部</span></label>
+                        <label class="face-check-item"><input type="checkbox" value="5" checked onchange="rebuildActiveScanSteps()"> <span>6.正底部</span></label>
+                    </div>
+                </div>
+
+                <div class="model3d-panel">
+                    <div style="font-size:12.5px;font-weight:bold;color:var(--primary);">🧊 4. 賣方上傳 3D 模型自動生成各面圖片（選填 — 支援 .glb / .gltf / .obj / .stl）</div>
+                    <input id="model3d-file" type="file" accept=".glb,.gltf,.obj,.stl" style="margin:5px 0;" onchange="handle3DFileSelected(event)">
+                    <div id="model3d-host"></div>
+                    <div id="model3d-status" style="font-size:11px; color:#9ab;">若上傳 3D 模型，可一鍵自動填滿下方所需面向的商品圖片</div>
+                    <div class="model3d-actions" id="model3d-actions" style="display:none;">
+                        <button type="button" class="btn-buyer" onclick="generate3DViewsToRefs()">📐 從 3D 模型自動填入各面圖片</button>
+                        <button type="button" class="btn-secondary" onclick="clear3DModel()">🗑️ 清除 3D 模型</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="buyer-setup-panel" style="display: none;">
+                <div class="baseline-summary-card">
+                    <div class="baseline-header">
+                        <span style="color:var(--success); font-weight:bold; font-size:13px;" id="b-status-title">✅ 買家驗貨模式</span>
+                        <span style="background:rgba(48,209,88,0.2); color:var(--success); padding:2px 8px; border-radius:10px; font-size:10.5px; font-family:monospace;" id="b-tx-id">READY</span>
+                    </div>
+                    <div class="baseline-row"><span>📦 賣家商品類別：</span><strong style="color:#fff;" id="b-prod-name">--</strong></div>
+                    <div class="baseline-row"><span>🏷️ 賣家申報名稱：</span><strong style="color:var(--primary);" id="b-model-spec">--</strong></div>
+                    <div class="baseline-row"><span>🏆 賣家建檔評分：</span><strong style="color:var(--gold);" id="b-seller-score">-- 分</strong></div>
+                    <div class="baseline-mini-thumbs" id="b-mini-thumbs"></div>
+                </div>
+                <div style="background:#10161d; border:1px solid #34506b; border-radius:10px; padding:9px; margin-bottom:8px; text-align:left;">
+                    <label class="field-label" style="color:var(--success);">🗂️ 選擇已保存的賣家報告 或 匯入賣家 JSON：</label>
+                    <select id="seller-report-select" style="width:100%;margin-bottom:6px;"><option value="">請選擇報告或匯入 JSON...</option></select>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                        <button type="button" class="btn-secondary" style="margin:0;" onclick="loadSelectedSellerReport()">✅ 載入選取報告</button>
+                        <button type="button" class="btn-secondary" style="margin:0;" onclick="document.getElementById('seller-baseline-file').click()">📂 匯入賣家 JSON</button>
+                    </div>
+                    <input type="file" id="seller-baseline-file" accept=".json,application/json" style="display:none" onchange="importSellerBaselineFile(event)">
+                </div>
+            </div>
+
+            <div class="official-ref-upload">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span style="font-size:12.5px;font-weight:bold;color:var(--primary);">📸 5. 上傳各面商品圖片（必填 — 需傳滿所選面向才可進入下一步掃描！）</span>
+                    <span id="upload-progress-badge" style="font-size:11px; font-weight:bold; color:var(--warning); font-family:monospace;">已上傳 0 / 6</span>
+                </div>
+                <div style="font-size:11px;color:#ffc078;margin-top:3px;">
+                    掃描時會將您上傳的商品圖片作為圓框中央導引背景；結算時進行跨長寬比對齊與部件規格鑑識。
+                </div>
+                <div class="official-ref-grid">
+                    <div class="official-ref-item required-missing" id="ref-card-0"><img id="ref-preview-背面" alt="背面"><label for="ref-file-背面"><span>1.背面</span><span class="ref-state" id="ref-state-背面">⚠️ 必傳：點此上傳背面圖</span></label><input id="ref-file-背面" type="file" accept="image/*" onchange="handleOfficialRefUpload('背面',event)"></div>
+                    <div class="official-ref-item required-missing" id="ref-card-1"><img id="ref-preview-右側" alt="右側"><label for="ref-file-右側"><span>2.右側</span><span class="ref-state" id="ref-state-右側">⚠️ 必傳：點此上傳右側圖</span></label><input id="ref-file-右側" type="file" accept="image/*" onchange="handleOfficialRefUpload('右側',event)"></div>
+                    <div class="official-ref-item required-missing" id="ref-card-2"><img id="ref-preview-正面" alt="正面"><label for="ref-file-正面"><span>3.正面</span><span class="ref-state" id="ref-state-正面">⚠️ 必傳：點此上傳正面圖</span></label><input id="ref-file-正面" type="file" accept="image/*" onchange="handleOfficialRefUpload('正面',event)"></div>
+                    <div class="official-ref-item required-missing" id="ref-card-3"><img id="ref-preview-左側" alt="左側"><label for="ref-file-左側"><span>4.左側</span><span class="ref-state" id="ref-state-左側">⚠️ 必傳：點此上傳左側圖</span></label><input id="ref-file-左側" type="file" accept="image/*" onchange="handleOfficialRefUpload('左側',event)"></div>
+                    <div class="official-ref-item required-missing" id="ref-card-4"><img id="ref-preview-正頂部" alt="正頂部"><label for="ref-file-正頂部"><span>5.正頂部</span><span class="ref-state" id="ref-state-正頂部">⚠️ 必傳：點此上傳頂部圖</span></label><input id="ref-file-正頂部" type="file" accept="image/*" onchange="handleOfficialRefUpload('正頂部',event)"></div>
+                    <div class="official-ref-item required-missing" id="ref-card-5"><img id="ref-preview-正底部" alt="正底部"><label for="ref-file-正底部"><span>6.正底部</span><span class="ref-state" id="ref-state-正底部">⚠️ 必傳：點此上傳底部圖</span></label><input id="ref-file-正底部" type="file" accept="image/*" onchange="handleOfficialRefUpload('正底部',event)"></div>
+                </div>
+            </div>
+
+            <button id="start-main-btn" disabled onclick="handleMainStartClick()">🔒 請先上傳所選的 6 個面向商品圖片 (目前已上傳 0/6)</button>
+        </div>
+    </div>
+
+    <div id="scanner-screen">
+        <video id="webcam" autoplay playsinline muted></video>
+        <div id="watermark-layer"></div>
+
+        <div id="faceid-ring-wrap">
+            <canvas id="faceid-ring-canvas" width="360" height="360"></canvas>
+        </div>
+
+        <div id="bounding-box"></div>
+        <div id="mask" class="mask-overlay"></div>
+
+        <div id="ui" class="ui-layer">
+            <div class="top-bar">
+                <div class="compare-1to1-bar">
+                    <div class="cad-Compare-unit">
+                        <img id="hud-online-photo" src="" alt="上傳商品圖">
+                        <canvas id="hud-official-3d-canvas" width="56" height="56"></canvas>
+                        <div>
+                            <div class="cad-unit-title" id="hud-official-label">🟢 目標扇區</div>
+                            <div class="cad-unit-sub" id="hud-official-spec">對準中央您上傳的商品圖輪廓</div>
+                        </div>
+                    </div>
+                    <div class="vs-pill" id="hud-1to1-pill" onclick="toggleMirrorMode()">🪞非鏡像 | 結構:--%</div>
+                    <div class="cad-Compare-unit">
+                        <div>
+                            <div class="cad-unit-title" style="color:var(--gold);text-align:right;">⚡ 即時特徵與防人像狀態</div>
+                            <div class="cad-unit-sub" id="hud-live-spec" style="text-align:right;">等待商品本體進入圓框</div>
+                        </div>
+                        <canvas id="hud-live-edge-canvas" width="56" height="56"></canvas>
+                    </div>
+                </div>
+                <div class="status-badge" id="top-status">請將商品本體對準中央背景圖（若只有人像將鎖死 0%）</div>
+                <div class="angle-hud" id="angle-hud">已確認面數：0 | 人像、錯物或同一面將鎖死 0% 不跑條</div>
+            </div>
+
+            <div class="center-hud">
+                <div class="faceid-phase-tag" id="cube-guide">🟢 採集階段</div>
+                <div class="percentage-text" id="progress-text">0%</div>
+                <div class="match-score" id="match-score">請將商品本體對準中央背景圖</div>
+            </div>
+
+            <div class="bottom-bar">
+                <div class="warning-text" id="warning-text">🚫 尚未通過剛性商品或換面檢驗</div>
+                <div class="instruction" id="step-instruction">📍 請將商品對準中央您上傳的商品圖輪廓，集滿後按下方按鈕手動確認！</div>
+                <button id="confirm-face-btn" type="button" disabled onclick="confirmCurrentFaceCapture()">🔒 請先對準剛性商品本體並保持穩定以解鎖確認鍵</button>
+
+                <div class="angle-slots" id="angle-slots-bar"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="result-screen" class="screen">
+        <div class="report-card">
+            <h1 style="text-align:left; margin-bottom:4px;" id="report-header-title">📊 深度以圖搜圖報告 — 整體規格、部件樣式與跨長寬比對齊鑑識</h1>
+            <p class="subtitle" id="backend-sync-status" style="text-align:left; color: var(--success); margin-bottom:8px;">已完成跨尺度長寬比對齊、窄框寬度正規化、充電孔內核反差檢測與真實比例評分...</p>
+
+            <div class="reverify-banner">
+                <div>
+                    <strong style="color:var(--primary);" id="reverify-stage-title">🔎 深度以圖搜圖與部件規格鑑識</strong>
+                    <div style="color:#ccc; margin-top:2px;" id="reverify-stage-detail">已透過 25 組跨長寬比滑動視窗完成鏡頭樣式、側鍵波形、正面光學玻璃與底部充電孔內核反差比對</div>
+                </div>
+                <span id="same-product-pill" style="padding:5px 12px; border-radius:16px; font-weight:bold; font-size:12px; background:#2c2c2e; color:#fff; white-space:nowrap;">判定中</span>
+            </div>
+
+            <div class="score-banner" id="score-banner">
+                <div>
+                    <div class="score-number" id="final-score-num">-- 分</div>
+                    <div style="font-size:11.5px; color:#98989d; margin-top:4px;">真實比例總評分（真實結構加權基礎分 ＋ 🟢驗證加分 － 🔴人像混充/規格不符/錯面扣分）</div>
+                </div>
+                <div style="text-align:right;">
+                    <span class="verdict-tag" id="verdict-badge">分析中</span>
+                    <div style="font-size:11px; color:#ccc;" id="verdict-sub">真實反映產品規格與特徵吻合度</div>
+                </div>
+            </div>
+
+            <div class="wear-panel">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span style="font-size:12.5px; font-weight:bold; color:var(--gold);">🔍 第一部分：實拍商品【表面完好率】與規格樣式加減分統計</span>
+                    <span id="wear-grade-badge" style="background:rgba(48,209,88,0.2); color:var(--success); padding:2px 9px; border-radius:12px; font-size:11.5px; font-weight:bold;">成色評級</span>
+                </div>
+                <div class="wear-grid">
+                    <div class="wear-box"><div class="w-title">✨ 表面整體完好率</div><div class="w-val" id="w-intact-rate" style="color:var(--success);">--%</div></div>
+                    <div class="wear-box"><div class="w-title">⚡ 表面刮痕指數</div><div class="w-val" id="w-scratch-idx" style="color:var(--primary);">--</div></div>
+                    <div class="wear-box"><div class="w-title">🟢 規格吻合加分總計</div><div class="w-val" id="w-bonus-total" style="color:var(--success);">+-- 分</div></div>
+                    <div class="wear-box"><div class="w-title">🔴 人像/規格不符扣分總計</div><div class="w-val" id="w-penalty-total" style="color:var(--danger);">--- 分</div></div>
+                </div>
+            </div>
+
+            <div class="biometric-report-grid">
+                <div class="radar-box">
+                    <canvas id="report-radar-canvas" width="136" height="136"></canvas>
+                    <span style="font-size:10px; color:var(--success); margin-top:4px; font-weight:bold;">🟢 真實吻合度雷達圖</span>
+                </div>
+                <div>
+                    <table class="bio-stats-table">
+                        <tr><td>📷 核心部件規格與樣式對決</td><td class="val" id="bio-cam-topology">--</td></tr>
+                        <tr><td>📐 剛性商品與結構樣式通過數</td><td class="val" id="bio-pose-valid">--</td></tr>
+                        <tr><td>🧠 平均【跨長寬比對齊後 HOG 樣式向量相似度】</td><td class="val" id="bio-emb-score">--%</td></tr>
+                        <tr><td>🎯 平均【多尺度部件規格檢索 &amp; 結構拓撲吻合度】</td><td class="val" id="bio-landmark-score">--%</td></tr>
+                        <tr><td>🛡️ 以圖搜圖最終同產品鑑識結論</td><td class="val" id="bio-liveness">--</td></tr>
+                    </table>
+                </div>
+            </div>
+
+            <label class="field-label">📐 各視角【您上傳的參考圖 vs 本次掃描實拍圖】整體規格、部件樣式、加減分與真實評分表：</label>
+            <table class="compare-table">
+                <thead>
+                    <tr>
+                        <th>視角扇區</th>
+                        <th>上傳參考圖</th>
+                        <th id="th-seller-col" style="display:none;">賣家出貨圖</th>
+                        <th>本次掃描實拍圖</th>
+                        <th>🔎 剛性商品驗真 &amp; 部件規格比對</th>
+                        <th>🧠 樣式梯度向量 / 拓撲結構</th>
+                        <th>🟢 加分項 &amp; 🔴 嚴格扣分明細</th>
+                        <th>最終評分</th>
+                    </tr>
+                </thead>
+                <tbody id="buyer-compare-tbody"></tbody>
+            </table>
+
+            <label class="field-label">📋 逐面深度以圖搜圖診斷報告：</label>
+            <div class="issue-list" id="issue-box"><div id="issue-items"></div></div>
+            <div class="thumb-gallery" id="result-gallery"></div>
+            <pre id="json-output"></pre>
+
+            <button class="btn-buyer" id="btn-jump-to-buyer" style="display:none; margin-bottom:8px;" onclick="jumpDirectlyToBuyerMode()">📦 立即進入【第三階段：買家開箱驗貨】</button>
+            <button onclick="downloadJsonReport()">💾 下載完整基準與以圖搜圖分析報告 JSON</button>
+            <button class="btn-secondary" onclick="location.reload()">🔄 返回首頁重新掃描</button>
+        </div>
+    </div>
+
+    <script>
+        let model = null;
+        let video = document.getElementById('webcam');
+        let isScanning = false;
+        let isMirrorView = false;
+
+        let operationMode = 'SELLER';
+        let loadedSellerReport = null;
+
+        let officialReferenceImages = {};
+        let officialReferenceImageObjs = {};
+        let officialReferenceFeatures = {};
+        let officialReferenceSources = {};
+        let sellerReferenceImages = {};
+        let latestImageMatchReport = null;
+        let model3DMetadata = null;
+
+        const ALL_SCAN_STEPS = [
+            { id: 'back', name: '背面', sectorName: '1.背面', tickRange: [59, 60, 61, 62, 63, 0, 1, 2, 3, 4] },
+            { id: 'right', name: '右側', sectorName: '2.右側', tickRange: [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21] },
+            { id: 'front', name: '正面', sectorName: '3.正面', tickRange: [5, 6, 7, 8, 9, 10, 53, 54, 55, 56, 57, 58] },
+            { id: 'left', name: '左側', sectorName: '4.左側', tickRange: [42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52] },
+            { id: 'top', name: '正頂部', sectorName: '5.正頂部', tickRange: [22, 23, 24, 25, 26, 37, 38, 39, 40, 41] },
+            { id: 'bottom', name: '正底部', sectorName: '6.正底部', tickRange: [27, 28, 29, 30, 31, 32, 33, 34, 35, 36] }
+        ];
+
+        let activeScanSteps = [];
+        let targetClass = 'cell phone';
+        let displayProductName = '智慧型手機';
+        let productModelSpec = 'iPhone 15';
+        let isGenericTracking = false;
+
+        const STRICT_CATEGORY_RULES = {
+            'cell phone': { primary: ['cell phone'], sideAliases: ['cell phone', 'remote'] },
+            'cup':        { primary: ['cup', 'wine glass', 'bowl', 'bottle', 'vase'], sideAliases: ['cup', 'wine glass', 'bowl', 'bottle', 'vase'] },
+            'bottle':     { primary: ['bottle', 'cup', 'vase', 'wine glass'], sideAliases: ['bottle', 'cup', 'vase', 'wine glass'] },
+            'laptop':     { primary: ['laptop', 'tv', 'book'], sideAliases: ['laptop', 'tv', 'book', 'keyboard'] },
+            'mouse':      { primary: ['mouse', 'cell phone', 'remote'], sideAliases: ['mouse', 'sports ball', 'cell phone'] },
+            'keyboard':   { primary: ['keyboard', 'laptop'], sideAliases: ['keyboard', 'laptop', 'book'] },
+            'remote':     { primary: ['remote', 'cell phone'], sideAliases: ['remote', 'cell phone', 'mouse'] },
+            'book':       { primary: ['book', 'tv', 'laptop', 'suitcase'], sideAliases: ['book', 'cell phone', 'laptop'] }
+        };
+
+        const ignoredRoomBackgroundClasses = new Set([
+            'chair', 'couch', 'bed', 'dining table', 'potted plant', 'sink', 'toilet', 'refrigerator', 'oven'
+        ]);
+
+        const classZhNameMap = {
+            'person': '人像', 'cell phone': '智慧型手機', 'laptop': '筆記型電腦', 'mouse': '電腦滑鼠',
+            'keyboard': '鍵盤', 'remote': '遙控器/手把', 'clock': '手錶/時鐘', 'bottle': '瓶子/水壺',
+            'cup': '杯子/馬克杯', 'wine glass': '玻璃杯', 'bowl': '碗', 'book': '書籍/紙盒', 'vase': '容器/花瓶'
+        };
+
+        let currentStepIndex = 0, currentHits = 0, globalProgress = 0;
+        let ringTicksState = new Float32Array(64).fill(0);
+        let completedFaces = [];
+        let lastPositiveObjectDetectTime = 0;
+        let prevTemplateGray = null, finalPayloadData = null;
+
+        let currentFaceReady = false;
+        let pendingFaceCaptureDescriptor = null;
+        let isCheckingFaceUniqueness = false;
+
+        let watermarkInterval;
+        const sessionId = "FID-" + Math.random().toString(36).substring(2, 8).toUpperCase();
+
+        const tplCanvas = document.createElement('canvas');
+        const tplCtx = tplCanvas.getContext('2d', { willReadFrequently: true });
+        tplCanvas.width = 64; tplCanvas.height = 64;
+
+        const thumbCanvas = document.createElement('canvas');
+        const thumbCtx = thumbCanvas.getContext('2d');
+        thumbCanvas.width = 96; thumbCanvas.height = 96;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            applyUrlIntegrationParams();
+            rebuildActiveScanSteps();
+            refreshRuntimeHealth();
+            refreshSellerReportList().catch(() => {});
+            loadCocoInBackground();
+
+            window.addEventListener('keydown', (ev) => {
+                if (isScanning && currentFaceReady && (ev.code === 'Space' || ev.code === 'Enter')) {
+                    ev.preventDefault();
+                    confirmCurrentFaceCapture();
+                }
+            });
+        });
+
+        async function applyUrlIntegrationParams() {
+            const params = new URLSearchParams(window.location.search);
+            const qCategory = params.get('category');
+            const qModel = params.get('model');
+            const qMode = (params.get('mode') || '').toUpperCase();
+            const qTx = params.get('tx');
+
+            if (qCategory) {
+                const sel = document.getElementById('item-type');
+                if (sel && Array.from(sel.options).some(o => o.value === qCategory)) {
+                    sel.value = qCategory;
+                    onCategoryChange();
+                }
+            }
+            if (qModel) {
+                productModelSpec = qModel;
+                const inputEl = document.getElementById('item-model');
+                if (inputEl) inputEl.value = qModel;
+            }
+            if (qMode === 'BUYER') {
+                switchOperationMode('BUYER');
+                if (qTx) {
+                    try {
+                        const res = await fetch(`/api/get_seller_report?transaction_id=${encodeURIComponent(qTx)}`);
+                        const data = await res.json();
+                        if (res.ok && data.status === 'ok' && data.report) {
+                            await applyLoadedSellerReportToUI(data.report);
+                        }
+                    } catch (e) { console.warn(e); }
+                }
+            }
+        }
+
+        async function loadCocoInBackground() {
+            for (let retry = 0; retry < 25; retry++) {
+                if (window.cocoSsd && typeof window.cocoSsd.load === 'function') {
+                    try {
+                        model = await window.cocoSsd.load({ base: 'lite_mobilenet_v2' });
+                        refreshRuntimeHealth();
+                        return;
+                    } catch (e) { break; }
+                }
+                await new Promise(r => setTimeout(r, 400));
+            }
+        }
+
+        async function refreshRuntimeHealth() {
+            const box = document.getElementById('runtime-health');
+            try {
+                const res = await fetch('/api/health', { cache: 'no-store' });
+                const h = await res.json();
+                const cvOK = !!(h.opencv && h.numpy);
+                box.className = `runtime-health ${cvOK ? 'ok' : 'bad'}`;
+                box.innerText = cvOK
+                    ? `✅ OpenCV ${h.opencv_version} / NumPy ${h.numpy_version} 已啟用｜側面窄框寬度自適應對齊 ＋ 正面抗反光光學檢測 ＋ 充電孔內核反差引擎已就緒。`
+                    : `⚠️ OpenCV 未就緒：請於 backend 資料夾執行 pip install -r requirements.txt`;
+            } catch (e) {
+                box.className = 'runtime-health bad';
+                box.innerText = `⚠️ 無法連線後端：${e.message || e}`;
+            }
+        }
+
+        function onCategoryChange() {
+            const select = document.getElementById('item-type');
+            const opt = select.options[select.selectedIndex];
+            targetClass = select.value;
+            displayProductName = opt.getAttribute('data-name') || '商品';
+            productModelSpec = opt.getAttribute('data-default-model') || displayProductName;
+            document.getElementById('item-model').value = productModelSpec;
+            isGenericTracking = (targetClass === 'other');
+
+            if (targetClass === 'cup' || targetClass === 'bottle') {
+                setFacePreset([0, 1, 2, 3], 'preset-btn-4');
+            } else {
+                setFacePreset([0, 1, 2, 3, 4, 5], 'preset-btn-6');
+            }
+        }
+
+        function setFacePreset(indices, btnId) {
+            ['preset-btn-6', 'preset-btn-4', 'preset-btn-2', 'preset-btn-1'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.classList.toggle('active-preset', id === btnId);
+            });
+            const setIdx = new Set(indices);
+            document.querySelectorAll('#face-check-grid input[type="checkbox"]').forEach(cb => {
+                cb.checked = setIdx.has(Number(cb.value));
+            });
+            rebuildActiveScanSteps();
+        }
+
+        function rebuildActiveScanSteps() {
+            const checkedIndices = [];
+            document.querySelectorAll('#face-check-grid input[type="checkbox"]').forEach(cb => {
+                if (cb.checked) checkedIndices.push(Number(cb.value));
+            });
+            if (checkedIndices.length === 0) {
+                checkedIndices.push(0);
+                document.querySelector('#face-check-grid input[value="0"]').checked = true;
+            }
+
+            activeScanSteps = checkedIndices.map((origIdx, seqIdx) => {
+                const baseSt = ALL_SCAN_STEPS[origIdx];
+                const defaultBox = (targetClass === 'cell phone' && (baseSt.id === 'right' || baseSt.id === 'left'))
+                    ? [20, 6, 44, 58]
+                    : ((targetClass === 'cell phone' && (baseSt.id === 'top' || baseSt.id === 'bottom')) ? [10, 19, 54, 45] : [12, 8, 52, 56]);
+                return {
+                    ...baseSt,
+                    origIdx,
+                    seqIndex: seqIdx,
+                    guide: `🟢 採集階段 ${seqIdx + 1}/${checkedIndices.length}：【${baseSt.sectorName}】`,
+                    hint: `請將【${productModelSpec}】本體對準中央背景圖輪廓（純人像將鎖死 0%），集滿 100% 後按確認鍵！`,
+                    slotBox64: officialReferenceFeatures[baseSt.name]?.slotBox64 || defaultBox
+                };
+            });
+
+            updateMandatoryUploadValidationUI();
+        }
+
+        function updateMandatoryUploadValidationUI() {
+            const checkedSet = new Set(activeScanSteps.map(st => st.origIdx));
+            let uploadedCount = 0;
+            const missingNames = [];
+
+            ALL_SCAN_STEPS.forEach((st, idx) => {
+                const card = document.getElementById(`ref-card-${idx}`);
+                const stateEl = document.getElementById(`ref-state-${st.name}`);
+                const hasImg = !!officialReferenceImages[st.name];
+
+                if (!checkedSet.has(idx)) {
+                    if (card) card.className = 'official-ref-item disabled-face';
+                    if (stateEl && !hasImg) stateEl.innerText = '此面未勾選 (免上傳)';
+                } else {
+                    if (hasImg) {
+                        uploadedCount++;
+                        if (card) card.className = 'official-ref-item uploaded-ok';
+                    } else {
+                        missingNames.push(st.sectorName);
+                        if (card) card.className = 'official-ref-item required-missing';
+                        if (stateEl) {
+                            stateEl.innerText = `⚠️ 必傳：點此上傳${st.name}圖`;
+                            stateEl.style.color = 'var(--warning)';
+                        }
+                    }
+                }
+            });
+
+            const totalReq = activeScanSteps.length;
+            const badge = document.getElementById('upload-progress-badge');
+            if (badge) {
+                badge.innerText = `已上傳 ${uploadedCount} / ${totalReq} 面`;
+                badge.style.color = (uploadedCount >= totalReq) ? 'var(--success)' : 'var(--warning)';
+            }
+
+            const startBtn = document.getElementById('start-main-btn');
+            if (!startBtn) return;
+
+            if (operationMode === 'BUYER') {
+                startBtn.disabled = false;
+                startBtn.innerText = `📥 啟動【買家 ${totalReq} 面開箱驗貨】`;
+                startBtn.className = 'btn-buyer';
+            } else {
+                if (uploadedCount >= totalReq) {
+                    startBtn.disabled = false;
+                    startBtn.innerText = `🟢 已上傳完整 ${totalReq} 面商品圖片，立即開始 ${totalReq} 面掃描！`;
+                    startBtn.className = '';
+                } else {
+                    startBtn.disabled = true;
+                    startBtn.innerText = `🔒 請先上傳必備商品圖片 (已上傳 ${uploadedCount}/${totalReq}，尚缺：${missingNames.join('、')})`;
+                }
+            }
+        }
+
+        function extractUploadedRefFeatures(faceName, dataUrl) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = () => {
+                    officialReferenceImageObjs[faceName] = img;
+                    const c = document.createElement('canvas');
+                    c.width = 64; c.height = 64;
+                    const ctx = c.getContext('2d', { willReadFrequently: true });
+                    ctx.fillStyle = '#808080';
+                    ctx.fillRect(0, 0, 64, 64);
+
+                    const scale = Math.min(54 / Math.max(1, img.width), 54 / Math.max(1, img.height));
+                    const dw = img.width * scale, dh = img.height * scale;
+                    ctx.drawImage(img, (64 - dw) / 2, (64 - dh) / 2, dw, dh);
+
+                    const raw = ctx.getImageData(0, 0, 64, 64).data;
+                    const gray = new Float32Array(64 * 64);
+                    for (let i = 0, p = 0; i < raw.length; i += 4, p++) {
+                        gray[p] = raw[i] * 0.299 + raw[i+1] * 0.587 + raw[i+2] * 0.114;
+                    }
+
+                    const edgeExact = new Uint8Array(64 * 64);
+                    const edgeDilated = new Uint8Array(64 * 64);
+                    const edgePointsNorm = [];
+                    let edgeCount = 0;
+                    let minX = 52, maxX = 12, minY = 52, maxY = 12;
+
+                    for (let y = 4; y < 60; y++) {
+                        for (let x = 4; x < 60; x++) {
+                            let p = y * 64 + x;
+                            let mag = Math.abs(gray[p + 1] - gray[p - 1]) + Math.abs(gray[p + 64] - gray[p - 64]);
+                            if (mag > 18) {
+                                edgeExact[p] = 1;
+                                edgeCount++;
+                                edgePointsNorm.push([x / 64.0, y / 64.0, mag > 45 ? 1 : 0]);
+                                if (x < minX) minX = x; if (x > maxX) maxX = x;
+                                if (y < minY) minY = y; if (y > maxY) maxY = y;
+                            }
+                        }
+                    }
+
+                    for (let y = 4; y < 60; y++) {
+                        for (let x = 4; x < 60; x++) {
+                            if (edgeExact[y * 64 + x]) {
+                                for (let dy = -3; dy <= 3; dy++) {
+                                    for (let dx = -3; dx <= 3; dx++) {
+                                        let ny = y + dy, nx = x + dx;
+                                        if (ny >= 0 && ny < 64 && nx >= 0 && nx < 64) {
+                                            let w = (Math.abs(dx) + Math.abs(dy) <= 1) ? 3 : 2;
+                                            if (w > edgeDilated[ny * 64 + nx]) edgeDilated[ny * 64 + nx] = w;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    const slotBox64 = (maxX > minX + 6 && maxY > minY + 6)
+                        ? [Math.max(4, minX - 2), Math.max(4, minY - 2), Math.min(60, maxX + 2), Math.min(60, maxY + 2)]
+                        : [12, 8, 52, 56];
+
+                    officialReferenceFeatures[faceName] = {
+                        aspectRatio: Number((img.width / Math.max(1, img.height)).toFixed(2)),
+                        edgeExact,
+                        edgeDilated,
+                        edgePointsNorm,
+                        edgeCount: Math.max(1, edgeCount),
+                        slotBox64
+                    };
+                    rebuildActiveScanSteps();
+                    resolve(true);
+                };
+                img.onerror = () => resolve(false);
+                img.src = dataUrl;
+            });
+        }
+
+        function handleOfficialRefUpload(faceName, event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = async () => {
+                    const maxSide = 900;
+                    const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+                    const w = Math.max(1, Math.round(img.width * scale));
+                    const h = Math.max(1, Math.round(img.height * scale));
+                    const c = document.createElement('canvas');
+                    c.width = w; c.height = h;
+                    const ctx = c.getContext('2d');
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, w, h);
+                    ctx.drawImage(img, 0, 0, w, h);
+                    const dataUrl = c.toDataURL('image/jpeg', 0.92);
+
+                    officialReferenceImages[faceName] = dataUrl;
+                    officialReferenceSources[faceName] = 'MANUAL_OFFICIAL_UPLOAD';
+                    await extractUploadedRefFeatures(faceName, dataUrl);
+
+                    const preview = document.getElementById(`ref-preview-${faceName}`);
+                    const state = document.getElementById(`ref-state-${faceName}`);
+                    if (preview) preview.src = dataUrl;
+                    if (state) {
+                        state.innerText = `✅ 已上傳：${file.name}`;
+                        state.style.color = 'var(--success)';
+                    }
+                    updateMandatoryUploadValidationUI();
+                };
+                img.src = String(e.target.result || '');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function drawUploadedProductGuideOnCanvas(ctx, size, faceName, isOverlayMode) {
+            ctx.clearRect(0, 0, size, size);
+            const uploadedImg = officialReferenceImageObjs[faceName] || null;
+            const feat = officialReferenceFeatures[faceName] || null;
+
+            if (!isOverlayMode) {
+                ctx.fillStyle = '#070c14';
+                ctx.fillRect(0, 0, size, size);
+            }
+
+            if (uploadedImg) {
+                ctx.save();
+                ctx.globalAlpha = isOverlayMode ? 0.38 : 0.90;
+                const pad = size * 0.10;
+                const avail = size - pad * 2;
+                const sc = Math.min(avail / Math.max(1, uploadedImg.width), avail / Math.max(1, uploadedImg.height));
+                const dw = uploadedImg.width * sc, dh = uploadedImg.height * sc;
+                const dx = (size - dw) / 2, dy = (size - dh) / 2;
+                ctx.drawImage(uploadedImg, dx, dy, dw, dh);
+                ctx.restore();
+
+                if (feat && feat.edgePointsNorm) {
+                    ctx.save();
+                    for (let i = 0; i < feat.edgePointsNorm.length; i += (isOverlayMode ? 2 : 1)) {
+                        const [nx, ny, isStrong] = feat.edgePointsNorm[i];
+                        ctx.fillStyle = isStrong ? '#ffd60a' : 'rgba(0, 229, 255, 0.85)';
+                        const pSize = isOverlayMode ? 2.2 : 1.2;
+                        ctx.fillRect(nx * size, ny * size, pSize, pSize);
+                    }
+                    const [sx0, sy0, sx1, sy1] = feat.slotBox64;
+                    ctx.strokeStyle = '#00e5ff';
+                    ctx.lineWidth = isOverlayMode ? 2.5 : 1.5;
+                    ctx.setLineDash([6, 4]);
+                    ctx.strokeRect((sx0 / 64) * size, (sy0 / 64) * size, ((sx1 - sx0) / 64) * size, ((sy1 - sy0) / 64) * size);
+                    ctx.restore();
+                }
+            }
+        }
+
+        function renderFaceIdRingAnd3DMesh(stepIdx, isLockedOnTarget) {
+            const canvas = document.getElementById('faceid-ring-canvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width, H = canvas.height, cx = W / 2, cy = H / 2;
+            ctx.clearRect(0, 0, W, H);
+
+            const st = activeScanSteps[stepIdx] || activeScanSteps[0];
+            if (st) {
+                ctx.save();
+                ctx.translate(cx - 115, cy - 115);
+                drawUploadedProductGuideOnCanvas(ctx, 230, st.name, true);
+                ctx.restore();
+            }
+
+            const innerR = 144, baseOuterR = 160, activeOuterR = 172;
+            const targetTickSet = new Set(st ? st.tickRange : []);
+
+            for (let i = 0; i < 64; i++) {
+                let angleRad = ((i / 64) * Math.PI * 2) - (Math.PI / 2);
+                let fillLevel = ringTicksState[i];
+                let isCurrentTargetSector = targetTickSet.has(i);
+                let r1 = innerR, r2 = baseOuterR, strokeStyle = 'rgba(255, 255, 255, 0.20)', lineWidth = 3.2;
+
+                if (fillLevel >= 0.99) {
+                    r2 = activeOuterR; strokeStyle = '#30d158'; lineWidth = 4.2;
+                } else if (isCurrentTargetSector) {
+                    r2 = baseOuterR + (isLockedOnTarget ? 10 : 5);
+                    strokeStyle = isLockedOnTarget ? '#00e5ff' : 'rgba(255, 214, 10, 0.75)';
+                    lineWidth = 3.8;
+                }
+
+                ctx.beginPath();
+                ctx.moveTo(cx + Math.cos(angleRad) * r1, cy + Math.sin(angleRad) * r1);
+                ctx.lineTo(cx + Math.cos(angleRad) * r2, cy + Math.sin(angleRad) * r2);
+                ctx.strokeStyle = strokeStyle; ctx.lineWidth = lineWidth; ctx.lineCap = 'round';
+                ctx.stroke();
+            }
+        }
+
+        function handleMainStartClick() {
+            if (operationMode === 'BUYER') {
+                startBuyerVerificationFlow();
+                return;
+            }
+            const select = document.getElementById('item-type');
+            const selectedOption = select.options[select.selectedIndex];
+            targetClass = select.value;
+            displayProductName = selectedOption.getAttribute('data-name') || '商品';
+            productModelSpec = document.getElementById('item-model').value.trim() || displayProductName;
+            isGenericTracking = (targetClass === 'other');
+
+            rebuildActiveScanSteps();
+            const missing = activeScanSteps.filter(st => !officialReferenceImages[st.name]);
+            if (missing.length > 0) {
+                alert(`請先上傳所有勾選面向的商品圖片！\n目前尚缺：${missing.map(m => m.sectorName).join('、')}`);
+                return;
+            }
+            startCameraFlow();
+        }
+
+        function startCameraFlow() {
+            document.getElementById('setup-screen').style.display = 'none';
+            document.getElementById('result-screen').style.display = 'none';
+            document.getElementById('scanner-screen').style.display = 'block';
+
+            resetScanState();
+            updateCurrentStep3DOverlay(0);
+            startDynamicWatermark();
+
+            navigator.mediaDevices.getUserMedia({
+                video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
+            }).then(stream => {
+                video.srcObject = stream;
+                video.onloadedmetadata = () => {
+                    video.play();
+                    isScanning = true;
+                    setInterval(analyzeFrame, 140);
+                };
+            }).catch(() => {
+                alert("相機啟動失敗！請確認允許相機權限。");
+                location.reload();
+            });
+        }
+
+        function renderDynamicAngleSlotsBar() {
+            const bar = document.getElementById('angle-slots-bar');
+            bar.style.gridTemplateColumns = `repeat(${activeScanSteps.length}, 1fr)`;
+            bar.innerHTML = '';
+            activeScanSteps.forEach((st, idx) => {
+                bar.innerHTML += `
+                    <div class="slot ${idx === 0 ? 'active' : ''}" id="slot-${idx}">
+                        <img id="thumb-${idx}">
+                        <span class="slot-title">${st.sectorName}</span>
+                    </div>
+                `;
+            });
+        }
+
+        function setConfirmFaceButton(ready, label) {
+            const btn = document.getElementById('confirm-face-btn');
+            if (!btn) return;
+            btn.disabled = !ready;
+            btn.classList.toggle('ready', !!ready);
+            btn.innerText = label;
+        }
+
+        function resetScanState() {
+            latestImageMatchReport = null;
+            finalPayloadData = null;
+            currentStepIndex = 0; currentHits = 0; globalProgress = 0;
+            completedFaces = [];
+            lastPositiveObjectDetectTime = 0;
+            ringTicksState.fill(0);
+            prevTemplateGray = null;
+            currentFaceReady = false;
+            pendingFaceCaptureDescriptor = null;
+            isCheckingFaceUniqueness = false;
+            renderDynamicAngleSlotsBar();
+            setConfirmFaceButton(false, `🔒 請將【${productModelSpec}】對準中央背景圖並保持穩定`);
+            document.getElementById('progress-text').innerText = '0%';
+        }
+
+        function updateCurrentStep3DOverlay(stepIdx) {
+            const st = activeScanSteps[stepIdx] || activeScanSteps[0];
+            if (!st) return;
+            renderFaceIdRingAnd3DMesh(stepIdx, false);
+
+            const hudCadCanvas = document.getElementById('hud-official-3d-canvas');
+            drawUploadedProductGuideOnCanvas(hudCadCanvas.getContext('2d'), 56, st.name, false);
+
+            const refImg = officialReferenceImages[st.name] || (operationMode === 'BUYER' ? sellerReferenceImages[st.name] : '') || '';
+            document.getElementById('hud-online-photo').src = refImg;
+
+            document.getElementById('cube-guide').innerText = st.guide;
+            document.getElementById('step-instruction').innerText = `📍 ${st.hint}`;
+            document.getElementById('hud-official-label').innerText = `📸 上傳商品圖【${st.sectorName}】`;
+            document.getElementById('hud-official-spec').innerText = `${productModelSpec} (${activeScanSteps.length}面掃描)`;
+        }
+
+        function startDynamicWatermark() {
+            const container = document.getElementById('watermark-layer');
+            container.innerHTML = '';
+            for (let i = 0; i < 4; i++) {
+                let el = document.createElement('div');
+                el.className = 'watermark-text';
+                el.style.top = `${16 + i * 18}%`;
+                el.style.left = `${(i % 2 === 0) ? 8 : 42}%`;
+                container.appendChild(el);
+            }
+            const updateWM = () => {
+                const now = new Date();
+                const timeStr = now.toTimeString().split(' ')[0];
+                document.querySelectorAll('.watermark-text').forEach(el => {
+                    el.innerText = `🟢 ${operationMode} | ${sessionId} | ${productModelSpec} | ${timeStr}`;
+                });
+            };
+            updateWM();
+            watermarkInterval = setInterval(updateWM, 500);
+        }
+
+        function updateGlobalProgressUI() {
+            const reqHits = 3;
+            const st = activeScanSteps[currentStepIndex];
+            if (st && st.tickRange) {
+                let ratio = Math.min(1, currentHits / reqHits);
+                let numToLight = Math.ceil(st.tickRange.length * ratio);
+                st.tickRange.forEach((tIdx, idx) => {
+                    ringTicksState[tIdx] = (idx < numToLight) ? 1.0 : 0.0;
+                });
+            }
+            globalProgress = ((currentStepIndex + Math.min(1, currentHits / reqHits)) / Math.max(1, activeScanSteps.length)) * 100;
+            if (globalProgress > 100) globalProgress = 100;
+            document.getElementById('progress-text').innerText = `${Math.floor(globalProgress)}%`;
+        }
+
+        function isTrueHumanSkinPixel(r, g, b) {
+            const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
+            const sat = maxC > 0 ? ((maxC - minC) / maxC) * 255 : 0;
+            const lum = r * 0.299 + g * 0.587 + b * 0.114;
+            if (lum > 182 || sat < 42 || sat > 175) return false;
+            return (r > 95 && g > 42 && b > 20 && r > g && g > b && (r - g) >= 15 && (r - b) >= 28);
+        }
+
+        function extractFullAndSlotFeatures(imgData, currGray, liveEdgeMag, liveGx, liveGy, isSkinMask, slotBox64) {
+            const fullLum24 = new Float32Array(24 * 24);
+            const fullRG24 = new Float32Array(24 * 24);
+            const fullEdge24 = new Float32Array(24 * 24);
+            let sumL = 0;
+
+            for (let py = 0; py < 24; py++) {
+                for (let px = 0; px < 24; px++) {
+                    let y0 = 8 + py * 2, x0 = 8 + px * 2;
+                    let p = y0 * 64 + x0, idx = p * 4;
+                    let l = currGray[p];
+                    fullLum24[py * 24 + px] = l;
+                    fullRG24[py * 24 + px] = imgData[idx] - imgData[idx + 1];
+                    fullEdge24[py * 24 + px] = liveEdgeMag[p];
+                    sumL += l;
+                }
+            }
+            const meanL = sumL / (24 * 24);
+            for (let i = 0; i < 24 * 24; i++) fullLum24[i] -= meanL;
+
+            let pairedSideRows = 0, pairedTopBotCols = 0;
+            for (let y = 10; y <= 54; y++) {
+                let firstX = -1, lastX = -1;
+                for (let x = 16; x <= 48; x++) {
+                    let p = y * 64 + x;
+                    if (!isSkinMask[p] && Math.abs(liveGx[p]) > 13) {
+                        if (firstX === -1) firstX = x;
+                        lastX = x;
+                    }
+                }
+                if (firstX !== -1 && (lastX - firstX) >= 4 && (lastX - firstX) <= 24) pairedSideRows++;
+            }
+
+            for (let x = 12; x <= 52; x++) {
+                let firstY = -1, lastY = -1;
+                for (let y = 14; y <= 50; y++) {
+                    let p = y * 64 + x;
+                    if (!isSkinMask[p] && Math.abs(liveGy[p]) > 12) {
+                        if (firstY === -1) firstY = y;
+                        lastY = y;
+                    }
+                }
+                if (firstY !== -1 && (lastY - firstY) >= 4 && (lastY - firstY) <= 24) pairedTopBotCols++;
+            }
+
+            const [sx0, sy0, sx1, sy1] = slotBox64;
+            let highFreqScratchSum = 0, slotPixels = 0, skinPixelsInSlot = 0;
+            for (let y = sy0 + 2; y <= sy1 - 2; y++) {
+                for (let x = sx0 + 2; x <= sx1 - 2; x++) {
+                    let p = y * 64 + x;
+                    let lum = currGray[p];
+                    slotPixels++;
+                    if (isSkinMask[p]) skinPixelsInSlot++;
+                    let lap = Math.abs(4 * lum - currGray[p - 1] - currGray[p + 1] - currGray[p - 64] - currGray[p + 64]);
+                    if (lap > 14 && lap < 65 && liveEdgeMag[p] < 55) highFreqScratchSum += (lap - 14);
+                }
+            }
+            const skinRatioPct = Math.round((skinPixelsInSlot / Math.max(1, slotPixels)) * 100);
+            const scratchIndex = Number((highFreqScratchSum / Math.max(1, slotPixels)).toFixed(2));
+            const surfaceIntactPct = Math.round(Math.max(72, Math.min(99, 98 - scratchIndex * 2.4)));
+
+            return {
+                fullLum24, fullRG24, fullEdge24,
+                pairedSideRows, pairedTopBotCols,
+                skinRatioPct, scratchIndex, surfaceIntactPct
+            };
+        }
+
+        function computeAllHistorySameFaceSim(featA, featB) {
+            if (!featA || !featB || !featA.fullLum24 || !featB.fullLum24) return 0;
+            let minMad = 999.0;
+            for (let dy = -2; dy <= 2; dy++) {
+                for (let dx = -2; dx <= 2; dx++) {
+                    let diffSum = 0, cnt = 0;
+                    for (let y = 3; y < 21; y++) {
+                        for (let x = 3; x < 21; x++) {
+                            let iA = y * 24 + x, iB = (y + dy) * 24 + (x + dx);
+                            diffSum += Math.abs(featA.fullLum24[iA] - featB.fullLum24[iB]) * 0.65 +
+                                       Math.abs(featA.fullRG24[iA] - featB.fullRG24[iB]) * 0.30 +
+                                       Math.abs(featA.fullEdge24[iA] - featB.fullEdge24[iB]) * 0.25;
+                            cnt++;
+                        }
+                    }
+                    let mad = diffSum / cnt;
+                    if (mad < minMad) minMad = mad;
+                }
+            }
+            return Math.round(Math.max(0, Math.min(100, 100 - minMad * 2.3)));
+        }
+
+        function performSlotDirectCropAndAnalysis(stepIdx, vWidth, vHeight, cocoTarget) {
+            const st = activeScanSteps[stepIdx];
+            if (!st) return null;
+
+            const bpFeat = officialReferenceFeatures[st.name] || Object.values(officialReferenceFeatures)[0] || null;
+            const ringCropSize = Math.min(vWidth, vHeight) * 0.64;
+            const ringCropX = (vWidth - ringCropSize) * 0.50;
+            const ringCropY = (vHeight * 0.42) - (ringCropSize * 0.50);
+
+            const [sx0, sy0, sx1, sy1] = st.slotBox64 || (bpFeat ? bpFeat.slotBox64 : [12, 8, 52, 56]);
+            const slotW = sx1 - sx0, slotH = sy1 - sy0;
+
+            tplCtx.fillStyle = '#080d14';
+            tplCtx.fillRect(0, 0, 64, 64);
+
+            let objX, objY, objW, objH;
+            const isNarrowPhoneStep = (targetClass === 'cell phone' && (st.id === 'right' || st.id === 'left' || st.id === 'top' || st.id === 'bottom'));
+            if (!isNarrowPhoneStep && cocoTarget) {
+                [objX, objY, objW, objH] = cocoTarget.bbox;
+                tplCtx.save();
+                if (isMirrorView) { tplCtx.translate(64, 0); tplCtx.scale(-1, 1); }
+                tplCtx.drawImage(video, objX, objY, objW, objH, sx0, sy0, slotW, slotH);
+                tplCtx.restore();
+            } else {
+                tplCtx.save();
+                if (isMirrorView) { tplCtx.translate(64, 0); tplCtx.scale(-1, 1); }
+                tplCtx.drawImage(video, ringCropX, ringCropY, ringCropSize, ringCropSize, 0, 0, 64, 64);
+                tplCtx.restore();
+
+                objW = (slotW / 64) * ringCropSize;
+                objH = (slotH / 64) * ringCropSize;
+                objX = isMirrorView
+                    ? (ringCropX + ((64 - sx1) / 64) * ringCropSize)
+                    : (ringCropX + (sx0 / 64) * ringCropSize);
+                objY = ringCropY + (sy0 / 64) * ringCropSize;
+            }
+
+            const imgData = tplCtx.getImageData(0, 0, 64, 64).data;
+            let currGray = new Float32Array(64 * 64);
+            let motionDiff = 0;
+
+            for (let i = 0, p = 0; i < imgData.length; i += 4, p++) {
+                let gv = imgData[i] * 0.299 + imgData[i+1] * 0.587 + imgData[i+2] * 0.114;
+                currGray[p] = gv;
+                if (prevTemplateGray && prevTemplateGray.length === 64 * 64) {
+                    motionDiff += Math.abs(gv - prevTemplateGray[p]);
+                }
+            }
+            motionDiff = prevTemplateGray ? (motionDiff / (64 * 64)) : 0;
+            prevTemplateGray = currGray;
+
+            let liveEdgeMag = new Float32Array(64 * 64);
+            let liveGx = new Float32Array(64 * 64);
+            let liveGy = new Float32Array(64 * 64);
+            let isSkinMask = new Uint8Array(64 * 64);
+
+            let slotEdgeHits = 0, featureHits = 0;
+            const edgeThreshold = 12;
+
+            for (let y = 3; y < 60; y++) {
+                for (let x = 3; x < 61; x++) {
+                    let p = y * 64 + x, idx = p * 4;
+                    let r = imgData[idx], g = imgData[idx+1], b = imgData[idx+2];
+                    let isSkin = isTrueHumanSkinPixel(r, g, b);
+                    if (isSkin) isSkinMask[p] = 1;
+
+                    let dx = currGray[p + 1] - currGray[p - 1];
+                    let dy = currGray[p + 64] - currGray[p - 64];
+                    let mag = Math.abs(dx) + Math.abs(dy);
+
+                    liveEdgeMag[p] = mag; liveGx[p] = dx; liveGy[p] = dy;
+
+                    let inTargetSlot = (x >= sx0 - 3 && x <= sx1 + 3 && y >= sy0 - 3 && y <= sy1 + 3);
+                    if (inTargetSlot && !isSkin && mag > edgeThreshold) {
+                        slotEdgeHits++;
+                        if (bpFeat && bpFeat.edgeDilated[p] > 0) {
+                            featureHits += (bpFeat.edgeDilated[p] / 3.0);
+                        }
+                    }
+                }
+            }
+
+            if (slotEdgeHits < 5) return null;
+
+            let refDenom = bpFeat ? Math.max(7, bpFeat.edgeCount * 0.22) : 18;
+            let featureMatchPct = Math.round(Math.min(100, (featureHits / refDenom) * 100));
+            let contourMatchPct = Math.min(100, Math.round(featureMatchPct * 0.9 + 5));
+
+            const liveCanvas = document.getElementById('hud-live-edge-canvas');
+            const liveCtx = liveCanvas.getContext('2d');
+            const liveHudImg = liveCtx.createImageData(56, 56);
+            const hudData = liveHudImg.data;
+
+            for (let y = 0; y < 56; y++) {
+                for (let x = 0; x < 56; x++) {
+                    let p = y * 64 + x, hIdx = (y * 56 + x) * 4;
+                    let isLiveEdge = (liveEdgeMag[p] > edgeThreshold && !isSkinMask[p]);
+                    let refExact = bpFeat ? bpFeat.edgeExact[p] : 0;
+                    let refDil = bpFeat ? bpFeat.edgeDilated[p] : 0;
+
+                    if (isLiveEdge && refDil >= 2) {
+                        hudData[hIdx] = 255; hudData[hIdx+1] = 214; hudData[hIdx+2] = 10; hudData[hIdx+3] = 255;
+                    } else if (refExact === 1) {
+                        hudData[hIdx] = 0; hudData[hIdx+1] = 180; hudData[hIdx+2] = 230; hudData[hIdx+3] = 255;
+                    } else if (isLiveEdge) {
+                        hudData[hIdx] = 48; hudData[hIdx+1] = 209; hudData[hIdx+2] = 88; hudData[hIdx+3] = 255;
+                    } else {
+                        hudData[hIdx] = 8; hudData[hIdx+1] = 13; hudData[hIdx+2] = 20; hudData[hIdx+3] = 255;
+                    }
+                }
+            }
+            liveCtx.putImageData(liveHudImg, 0, 0);
+
+            const extracted = extractFullAndSlotFeatures(imgData, currGray, liveEdgeMag, liveGx, liveGy, isSkinMask, [sx0, sy0, sx1, sy1]);
+            let vidBoxX = isMirrorView ? (vWidth - (objX + objW)) : objX;
+
+            return {
+                bbox: [vidBoxX, objY, objW, objH],
+                rawVideoBbox: [objX, objY, objW, objH],
+                extracted,
+                aspectRatio: Number((objW / Math.max(1, objH)).toFixed(2)),
+                expectedAR: Number((slotW / Math.max(1, slotH)).toFixed(2)),
+                contourMatchPct, featureMatchPct,
+                templateMatchScore: featureMatchPct,
+                motion: motionDiff
+            };
+        }
+
+        function verifyCurrentFaceStep(stepIdx, currDesc, cocoTarget, personDetected) {
+            const st = activeScanSteps[stepIdx];
+            const ext = currDesc.extracted;
+
+            document.getElementById('hud-live-spec').innerText = `圖示吻合:${currDesc.featureMatchPct}%`;
+
+            if (!cocoTarget && ext.skinRatioPct > 35) {
+                return {
+                    passed: false, resetHits: true, isHumanError: true,
+                    reasonTitle: `🚨 偵測到人像臉部皮膚 (佔比 ${ext.skinRatioPct}%)，未偵測到【${productModelSpec}】！`,
+                    reasonMsg: `❌ 系統只掃描商品、不掃描人！請將「${productModelSpec}」放入中央框！`
+                };
+            }
+
+            const isBroadFaceStep = (st.id === 'back' || st.id === 'front');
+            if (!isGenericTracking && isBroadFaceStep && !cocoTarget && personDetected && (Date.now() - lastPositiveObjectDetectTime > 3000)) {
+                return {
+                    passed: false, resetHits: true, isHumanError: true,
+                    reasonTitle: `🚫 畫面中只有人像，未偵測到【${displayProductName}】本體（鎖死 0% 絕不跑條）`,
+                    reasonMsg: `❌ 請將【${productModelSpec}】本體放入圓框中央！`
+                };
+            }
+
+            if (completedFaces.length > 0) {
+                for (let pastFace of completedFaces) {
+                    const sim = computeAllHistorySameFaceSim(ext, pastFace.descriptor.extracted);
+                    if (sim >= 72) {
+                        return {
+                            passed: false, resetHits: true,
+                            reasonTitle: `🚫 同一面攔截：畫面與已確認的【${pastFace.sectorName}】重複 (${sim}%)！`,
+                            reasonMsg: `❌ 請轉動【${productModelSpec}】至【${st.sectorName}】！`
+                        };
+                    }
+                }
+            }
+
+            if (targetClass === 'cell phone') {
+                if ((st.id === 'right' || st.id === 'left') && ext.pairedSideRows < 7) {
+                    return {
+                        passed: false, resetHits: true,
+                        reasonTitle: `⏸️ 請將手機側轉 90° 對準中央窄框 (剛性平行雙邊 ${ext.pairedSideRows}/7 列)`,
+                        reasonMsg: `💡 請露出清晰的手機側面金屬邊框！`
+                    };
+                }
+                if ((st.id === 'top' || st.id === 'bottom') && ext.pairedTopBotCols < 7) {
+                    return {
+                        passed: false, resetHits: true,
+                        reasonTitle: `⏸️ 請將手機橫拿傾倒對準橫框 (剛性平行雙邊 ${ext.pairedTopBotCols}/7 行)`,
+                        reasonMsg: `💡 請露出清晰的水平方向頂/底金屬窄邊！`
+                    };
+                }
+            }
+
+            return { passed: true, score1to1: currDesc.templateMatchScore };
+        }
+
+        function captureComparisonFrame(rawBbox) {
+            const vw = video.videoWidth || 640, vh = video.videoHeight || 480;
+            let [rx, ry, rw, rh] = rawBbox || [vw * 0.18, vh * 0.12, vw * 0.64, vh * 0.76];
+            const size = 360;
+            const c = document.createElement('canvas');
+            c.width = size; c.height = size;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#808080';
+            ctx.fillRect(0, 0, size, size);
+            ctx.save();
+            if (isMirrorView) { ctx.translate(size, 0); ctx.scale(-1, 1); }
+            const scale = Math.min((size - 12) / Math.max(1, rw), (size - 12) / Math.max(1, rh));
+            const dw = rw * scale, dh = rh * scale;
+            ctx.drawImage(video, rx, ry, rw, rh, (size - dw) / 2, (size - dh) / 2, dw, dh);
+            ctx.restore();
+            return c.toDataURL('image/jpeg', 0.88);
+        }
+
+        function captureThumbnail(rawBbox) {
+            let [x, y, w, h] = rawBbox;
+            thumbCtx.save();
+            if (isMirrorView) { thumbCtx.translate(96, 0); thumbCtx.scale(-1, 1); }
+            thumbCtx.drawImage(video, x, y, w, h, 0, 0, 96, 96);
+            thumbCtx.restore();
+            return thumbCanvas.toDataURL('image/jpeg', 0.85);
+        }
+
+        async function analyzeFrame() {
+            if (!isScanning || isCheckingFaceUniqueness || analyzeFrame._busy) return;
+            analyzeFrame._busy = true;
+            try {
+                await analyzeFrameCore();
+            } finally {
+                analyzeFrame._busy = false;
+            }
+        }
+
+        async function analyzeFrameCore() {
+            const vWidth = video.videoWidth, vHeight = video.videoHeight;
+            if (!vWidth || !vHeight) return;
+
+            const mask = document.getElementById('mask');
+            const uiLayer = document.getElementById('ui');
+            const box = document.getElementById('bounding-box');
+            const angleHud = document.getElementById('angle-hud');
+            const matchScoreEl = document.getElementById('match-score');
+            const pill1to1 = document.getElementById('hud-1to1-pill');
+            const mTag = isMirrorView ? '🪞鏡像' : '🪞非鏡像';
+
+            const targetStep = activeScanSteps[currentStepIndex];
+            if (!targetStep) return;
+
+            const predictions = model ? await model.detect(video, 20, 0.13) : [];
+            let cocoTarget = null;
+            let wrongObjectDetected = null;
+            let personDetected = false;
+
+            const catRule = STRICT_CATEGORY_RULES[targetClass] || { primary: [targetClass], sideAliases: [targetClass] };
+            const allowedClasses = catRule.sideAliases;
+
+            let candidateTargets = [];
+            let candidateWrongObjects = [];
+
+            for (let p of predictions) {
+                if (ignoredRoomBackgroundClasses.has(p.class)) continue;
+                if (p.class === 'person') {
+                    if (p.score >= 0.35) personDetected = true;
+                    continue;
+                }
+                let [px, py, pw, ph] = p.bbox;
+                let cx = px + pw / 2, cy = py + ph / 2;
+                let distFromCenter = Math.hypot(cx - vWidth * 0.5, cy - vHeight * 0.42);
+                if (pw < vWidth * 0.04 || ph < vHeight * 0.04 || pw > vWidth * 0.95 || ph > vHeight * 0.95) continue;
+
+                if (isGenericTracking || allowedClasses.includes(p.class)) {
+                    candidateTargets.push({ ...p, distFromCenter });
+                } else if (p.score >= 0.35) {
+                    candidateWrongObjects.push({ ...p, distFromCenter });
+                }
+            }
+
+            if (candidateTargets.length > 0) {
+                candidateTargets.sort((a, b) => a.distFromCenter - b.distFromCenter);
+                cocoTarget = candidateTargets[0];
+                lastPositiveObjectDetectTime = Date.now();
+            } else if (candidateWrongObjects.length > 0) {
+                candidateWrongObjects.sort((a, b) => b.score - a.score);
+                wrongObjectDetected = candidateWrongObjects[0];
+            }
+
+            if (!cocoTarget && wrongObjectDetected) {
+                currentHits = 0;
+                currentFaceReady = false;
+                pendingFaceCaptureDescriptor = null;
+                const wrongName = classZhNameMap[wrongObjectDetected.class] || wrongObjectDetected.class;
+                setConfirmFaceButton(false, `🚫 偵測到錯誤物體【${wrongName}】，禁止確認`);
+                updateGlobalProgressUI();
+                renderFaceIdRingAnd3DMesh(currentStepIndex, false);
+                setWarningState('error', `🚨 掃描到錯誤物體：【${wrongName}】（非申報之${productModelSpec}，不跑條！）`, `❌ 請放入正確的「${productModelSpec}」！`);
+                return;
+            }
+
+            const currDesc = performSlotDirectCropAndAnalysis(currentStepIndex, vWidth, vHeight, cocoTarget);
+            if (!currDesc) {
+                currentHits = 0;
+                currentFaceReady = false;
+                pendingFaceCaptureDescriptor = null;
+                setConfirmFaceButton(false, `🔒 請將【${productModelSpec}】對準中央背景圖`);
+                updateGlobalProgressUI();
+                box.style.display = 'none';
+                renderFaceIdRingAnd3DMesh(currentStepIndex, false);
+                const msg = personDetected
+                    ? `🚫 畫面中只有人像，未偵測到【${displayProductName}】本體（鎖死 0%）`
+                    : `🔍 請將【${targetStep.sectorName}】對準中央背景圖`;
+                setWarningState(personDetected ? 'error' : 'paused', msg, `請將商品本體移入中央線框內`);
+                return;
+            }
+
+            const [x, y, width, height] = currDesc.bbox;
+            const scaleX = document.body.clientWidth / vWidth, scaleY = document.body.clientHeight / vHeight;
+            box.style.display = 'block';
+            box.style.width = `${width * scaleX}px`;
+            box.style.height = `${height * scaleY}px`;
+            box.style.top = `${y * scaleY}px`;
+            box.style.left = `${x * scaleX}px`;
+
+            if (currDesc.motion > 18.0) {
+                currentHits = 0;
+                currentFaceReady = false;
+                pendingFaceCaptureDescriptor = null;
+                setConfirmFaceButton(false, `🔄 商品移動中，請穩住後再確認`);
+                updateGlobalProgressUI();
+                renderFaceIdRingAnd3DMesh(currentStepIndex, false);
+                setWarningState('paused', `🔄 偵測到商品轉動中...`, `對準【${targetStep.sectorName}】背景圖穩住即可跑條`);
+                return;
+            }
+
+            const checkResult = verifyCurrentFaceStep(currentStepIndex, currDesc, cocoTarget, personDetected);
+            if (!checkResult.passed) {
+                if (checkResult.resetHits) {
+                    currentHits = 0;
+                    currentFaceReady = false;
+                    pendingFaceCaptureDescriptor = null;
+                    setConfirmFaceButton(false, `🚫 ${checkResult.reasonTitle}`);
+                    updateGlobalProgressUI();
+                }
+                renderFaceIdRingAnd3DMesh(currentStepIndex, false);
+                setWarningState(checkResult.isHumanError ? 'error' : 'paused', checkResult.reasonTitle, checkResult.reasonMsg);
+                matchScoreEl.innerText = checkResult.reasonTitle;
+                matchScoreEl.style.color = checkResult.isHumanError ? "var(--danger)" : "var(--warning)";
+                return;
+            }
+
+            mask.className = 'mask-overlay';
+            uiLayer.className = 'ui-layer';
+            box.className = '';
+
+            let liveScore = checkResult.score1to1;
+            pill1to1.innerText = `${mTag} | 吻合:${liveScore}%`;
+            pill1to1.style.borderColor = "var(--success)";
+            pill1to1.style.color = "var(--success)";
+
+            advanceStepProgressToManualConfirm(currDesc);
+            renderFaceIdRingAnd3DMesh(currentStepIndex, true);
+            angleHud.innerText = `🟢 已確認面數：${completedFaces.length} / ${activeScanSteps.length} | 圖示吻合度：${currDesc.featureMatchPct}%`;
+        }
+
+        function setWarningState(type, badgeText, warnMsg) {
+            document.getElementById('mask').className = `mask-overlay ${type === 'error' ? 'error' : ''}`;
+            document.getElementById('ui').className = `ui-layer ${type}`;
+            document.getElementById('bounding-box').className = type;
+            const topStatus = document.getElementById('top-status');
+            topStatus.innerText = badgeText;
+            topStatus.style.color = type === 'error' ? "var(--danger)" : "var(--warning)";
+            topStatus.style.borderColor = type === 'error' ? "var(--danger)" : "var(--warning)";
+            document.getElementById('warning-text').innerText = warnMsg;
+        }
+
+        function advanceStepProgressToManualConfirm(currDesc) {
+            const targetStep = activeScanSteps[currentStepIndex];
+            const reqHits = 3;
+
+            pendingFaceCaptureDescriptor = currDesc;
+            if (currentHits < reqHits) currentHits++;
+            updateGlobalProgressUI();
+
+            const pct = Math.min(100, Math.round((currentHits / reqHits) * 100));
+            if (currentHits >= reqHits) {
+                currentFaceReady = true;
+                setConfirmFaceButton(true, `✅ 點擊手動確認保存【${targetStep.sectorName}】(或按空白鍵)`);
+                document.getElementById('top-status').innerText = `🟢 【${targetStep.sectorName}】已穩定採樣達 100%，請按下方綠色按鈕確認！`;
+                document.getElementById('top-status').style.color = "var(--success)";
+                document.getElementById('top-status').style.borderColor = "var(--success)";
+                document.getElementById('match-score').innerText = `✅ 採樣完成！請點擊下方綠色按鈕保存【${targetStep.sectorName}】`;
+                document.getElementById('match-score').style.color = "var(--success)";
+            } else {
+                setConfirmFaceButton(false, `⏳ 正在穩定對準【${targetStep.sectorName}】(${pct}%)...`);
+                document.getElementById('match-score').innerText = `🟢【${targetStep.sectorName}】穩定度採樣: ${pct}%`;
+                document.getElementById('match-score').style.color = "var(--success)";
+            }
+        }
+
+        async function confirmCurrentFaceCapture() {
+            if (!isScanning || isCheckingFaceUniqueness || !currentFaceReady || !pendingFaceCaptureDescriptor) return;
+
+            const currDesc = pendingFaceCaptureDescriptor;
+            const targetStep = activeScanSteps[currentStepIndex];
+            const comparisonCapture = captureComparisonFrame(currDesc.rawVideoBbox);
+
+            if (completedFaces.length > 0) {
+                isCheckingFaceUniqueness = true;
+                setConfirmFaceButton(false, `🔍 後端 OpenCV 正在核驗【${targetStep.sectorName}】是否與已拍面重複...`);
+                try {
+                    const priorCaptures = {};
+                    completedFaces.forEach(f => { priorCaptures[f.name] = f.comparisonCapture; });
+                    const res = await fetch('/api/check_face_uniqueness', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            captured_images: priorCaptures,
+                            candidate_face: targetStep.name,
+                            candidate_image: comparisonCapture
+                        })
+                    });
+                    const checkData = await res.json();
+                    if (checkData.duplicate) {
+                        currentHits = 0;
+                        currentFaceReady = false;
+                        pendingFaceCaptureDescriptor = null;
+                        updateGlobalProgressUI();
+                        setWarningState('error', `⛔ 後端 OpenCV 攔截：此畫面與已保存的【${checkData.duplicate_with}】重複 (${checkData.similarity_pct}%)！`, `❌ 請轉動【${productModelSpec}】至新角度後再確認！`);
+                        setConfirmFaceButton(false, `⛔ 與【${checkData.duplicate_with}】重複，請轉動商品重拍`);
+                        isCheckingFaceUniqueness = false;
+                        return;
+                    }
+                } catch (e) { console.warn(e); }
+                finally { isCheckingFaceUniqueness = false; }
+            }
+
+            targetStep.tickRange.forEach(tIdx => { ringTicksState[tIdx] = 1.0; });
+            const thumbDataUrl = captureThumbnail(currDesc.rawVideoBbox);
+            const refImgUrl = officialReferenceImages[targetStep.name] || '';
+
+            completedFaces.push({
+                step: completedFaces.length + 1,
+                name: targetStep.name,
+                sectorName: targetStep.sectorName,
+                descriptor: currDesc,
+                expectedAR: currDesc.expectedAR,
+                aspectRatio: currDesc.aspectRatio,
+                contourMatchPct: currDesc.contourMatchPct,
+                featureMatchPct: currDesc.featureMatchPct,
+                scratchIndex: currDesc.extracted.scratchIndex,
+                surfaceIntactPct: currDesc.extracted.surfaceIntactPct,
+                cadDiagramUrl: refImgUrl,
+                comparisonCapture,
+                thumbnail: thumbDataUrl,
+                verifiedAt: new Date().toISOString()
+            });
+
+            const slotEl = document.getElementById(`slot-${currentStepIndex}`);
+            if (slotEl) {
+                slotEl.classList.remove('active');
+                slotEl.classList.add('done');
+                const imgEl = document.getElementById(`thumb-${currentStepIndex}`);
+                if (imgEl) imgEl.src = thumbDataUrl;
+            }
+
+            currentHits = 0;
+            currentFaceReady = false;
+            pendingFaceCaptureDescriptor = null;
+            currentStepIndex++;
+
+            if (currentStepIndex >= activeScanSteps.length) {
+                finishScan();
+                return;
+            }
+
+            const nextSlot = document.getElementById(`slot-${currentStepIndex}`);
+            if (nextSlot) nextSlot.classList.add('active');
+            updateCurrentStep3DOverlay(currentStepIndex);
+            updateGlobalProgressUI();
+            setConfirmFaceButton(false, `🔒 請轉動商品至【${activeScanSteps[currentStepIndex].sectorName}】`);
+        }
+
+        function drawBiometricRadarChart(faceScores) {
+            const canvas = document.getElementById('report-radar-canvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width, H = canvas.height, cx = W / 2, cy = H / 2, maxR = 48;
+            ctx.clearRect(0, 0, W, H);
+
+            const N = Math.max(3, faceScores.length);
+            ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+            ctx.lineWidth = 1;
+            [0.4, 0.75, 1.0].forEach(s => {
+                ctx.beginPath();
+                for (let k = 0; k < N; k++) {
+                    let ang = ((k / N) * Math.PI * 2) - Math.PI / 2;
+                    let rx = cx + Math.cos(ang) * maxR * s, ry = cy + Math.sin(ang) * maxR * s;
+                    if (k === 0) ctx.moveTo(rx, ry); else ctx.lineTo(rx, ry);
+                }
+                ctx.closePath(); ctx.stroke();
+            });
+
+            ctx.beginPath();
+            for (let k = 0; k < N; k++) {
+                let sc = Math.max(0.08, (faceScores[k] || 20) / 100.0);
+                let ang = ((k / N) * Math.PI * 2) - Math.PI / 2;
+                let rx = cx + Math.cos(ang) * maxR * sc, ry = cy + Math.sin(ang) * maxR * sc;
+                if (k === 0) ctx.moveTo(rx, ry); else ctx.lineTo(rx, ry);
+            }
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(48, 209, 88, 0.32)'; ctx.fill();
+            ctx.strokeStyle = '#30d158'; ctx.lineWidth = 2.2; ctx.stroke();
+        }
+
+        async function finishScan() {
+            isScanning = false;
+            clearInterval(watermarkInterval);
+            if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+
+            document.getElementById('scanner-screen').style.display = 'none';
+            document.getElementById('analyzing-overlay').style.display = 'flex';
+
+            const captures = {};
+            const officialRefs = {};
+            const hasUserUploadedRef = {};
+            const capturedNames = [];
+
+            completedFaces.forEach(face => {
+                capturedNames.push(face.name);
+                captures[face.name] = face.comparisonCapture || face.thumbnail;
+                officialRefs[face.name] = officialReferenceImages[face.name] || face.cadDiagramUrl || '';
+                hasUserUploadedRef[face.name] = !!officialReferenceImages[face.name];
+            });
+
+            try {
+                const res = await fetch('/api/analyze_six_face_match', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        operation_mode: operationMode,
+                        category_code: targetClass,
+                        declared_model: productModelSpec,
+                        face_names: capturedNames,
+                        official_reference_images: officialRefs,
+                        has_user_uploaded_ref: hasUserUploadedRef,
+                        seller_reference_images: operationMode === 'BUYER' ? sellerReferenceImages : {},
+                        captured_images: captures
+                    })
+                });
+                const data = await res.json();
+                if (res.ok && data.status === 'ok') {
+                    latestImageMatchReport = data;
+                    completedFaces.forEach(face => {
+                        face.imageComparison = (data.faces || {})[face.name] || {};
+                    });
+                }
+            } catch (e) { console.warn(e); }
+
+            document.getElementById('analyzing-overlay').style.display = 'none';
+            document.getElementById('result-screen').style.display = 'flex';
+
+            let issues = [], faceReports = {}, faceScoresArr = [];
+            let sumFinalScore = 0, sumEmbScore = 0, sumLandmarkScore = 0, sumDctScore = 0;
+            let sumSurface = 0, totalScratchSum = 0;
+            let grandBonusTotal = 0, grandPenaltyTotal = 0;
+            let mismatchFaceCount = 0, validPoseCount = 0;
+
+            const sellerStageLog = (operationMode === 'BUYER' && loadedSellerReport?.authenticity_and_completeness?.six_face_inspection_log) || {};
+
+            completedFaces.forEach(face => {
+                const sStage = sellerStageLog[face.name] || null;
+                const cmp = face.imageComparison || {};
+
+                const baseScore = cmp.base_score ?? 45;
+                const bonusTotal = cmp.bonus_total ?? 0;
+                const penaltyTotal = cmp.penalty_total ?? 0;
+                const finalFaceScore = cmp.primary_score ?? 45;
+                const bonusItems = cmp.bonus_items || [];
+                const penaltyItems = cmp.penalty_items || [];
+
+                const embScore = cmp.embedding_sim_pct ?? 45;
+                const landmarkScore = cmp.landmark_match_pct ?? 45;
+                const dctScore = cmp.dct_struct_pct ?? 45;
+                const colorScore = cmp.color_score ?? 75;
+                const colorDetail = cmp.color_detail || '';
+                const bestScale = cmp.best_search_scale ?? '1.0x';
+                const extractedFeatTag = cmp.extracted_feature_tag || '';
+                const compName = cmp.component_name || '規格與樣式';
+                const compDetail = cmp.component_detail || '';
+                const viewpointGeomText = cmp.viewpoint_geom_text || '';
+                const isViewpointValid = cmp.is_viewpoint_valid !== false;
+                if (isViewpointValid) validPoseCount++;
+
+                const isSameProductFace = cmp.is_same_product_face !== false && finalFaceScore >= 62;
+                if (!isSameProductFace) mismatchFaceCount++;
+
+                grandBonusTotal += bonusTotal;
+                grandPenaltyTotal += penaltyTotal;
+                sumFinalScore += finalFaceScore;
+                sumEmbScore += embScore;
+                sumLandmarkScore += landmarkScore;
+                sumDctScore += dctScore;
+                sumSurface += face.surfaceIntactPct;
+                totalScratchSum += face.scratchIndex;
+
+                faceScoresArr.push(finalFaceScore);
+
+                const bonusHtml = bonusItems.length
+                    ? bonusItems.map(b => `<span class="bonus-pill">🟢 ${b}</span>`).join('<br>')
+                    : `<span style="color:#777;font-size:10px;">無加分項</span>`;
+                const penaltyHtml = penaltyItems.length
+                    ? penaltyItems.map(p => `<span class="penalty-pill">🔴 ${p}</span>`).join('<br>')
+                    : `<span style="color:#30d158;font-size:10px;">✨ 無扣分違規</span>`;
+
+                const tagClass = isSameProductFace ? 'lens-tag' : 'Lens-err-tag';
+                issues.push(
+                    `【${face.sectorName} vs 📸上傳參考圖】<b>最終評分：${finalFaceScore} 分</b>（無保底基礎分 ${baseScore} ＋ 加分 <span style="color:var(--success);">+${bonusTotal}</span> － 扣分 <span style="color:var(--danger);">-${penaltyTotal}</span>）<br>` +
+                    `&nbsp;&nbsp;① <b>剛性商品與結構樣式驗真</b>：${viewpointGeomText}<br>` +
+                    `&nbsp;&nbsp;② <b>整體規格與部件樣式比對 (${compName})</b>：<span style="color:${isSameProductFace ? 'var(--primary)' : '#ff8a82'};font-weight:bold;">${extractedFeatTag}</span>｜${compDetail}（跨長寬比最佳尺度 <b>${bestScale}</b>，規格吻合度 <b>${landmarkScore}%</b>）<br>` +
+                    `&nbsp;&nbsp;③ <b>以圖搜圖多維度向量</b>：跨尺度 HOG 樣式向量 <b>${embScore}%</b>｜空間拓撲與頻域結構 <b>${dctScore}%</b>｜色系規格參考 <b>${colorScore}%</b>（${colorDetail}）<br>` +
+                    `&nbsp;&nbsp;④ <b>加減分完整算式</b>：${bonusItems.length ? '🟢 ' + bonusItems.join('；') : '無加分'} ｜ ${penaltyItems.length ? '<span style="color:#ff8a82;">🔴 ' + penaltyItems.join('；') + '</span>' : '✨ 無扣分違規'}`
+                );
+
+                face.faceScore = finalFaceScore;
+                face.baseScore = baseScore;
+                face.bonusTotal = bonusTotal;
+                face.penaltyTotal = penaltyTotal;
+                face.landmarkHtml = `<span class="${tagClass}">${extractedFeatTag}</span><br><b style="color:var(--gold);">${compName}: ${landmarkScore}%</b> <span style="font-size:9px;color:#99b;">(對齊尺度:${bestScale})</span><br><span style="font-size:9px;color:#ccc;">${compDetail}</span><br><span style="font-size:9px;color:#9ad;">${viewpointGeomText}</span>`;
+                face.vectorHtml = `<b style="color:var(--primary);">HOG樣式向量: ${embScore}%</b><br><b>拓撲/DCT結構: ${dctScore}%</b><br><span style="font-size:9px;color:#aaa;">色系參考(5%): ${colorScore}%<br>(${colorDetail})</span>`;
+                face.bonusPenaltyHtml = `<div style="text-align:left;">${bonusHtml}<br>${penaltyHtml}</div>`;
+                face.sellerThumb = (sStage && (sStage.thumbnail || sStage.comparison_capture)) || '';
+
+                faceReports[face.name] = {
+                    sector_name: face.sectorName,
+                    final_face_score: finalFaceScore,
+                    base_score: baseScore,
+                    bonus_total: bonusTotal,
+                    penalty_total: penaltyTotal,
+                    hog_style_similarity_pct: embScore + "%",
+                    spec_landmark_match_pct: landmarkScore + "%",
+                    topology_structural_pct: dctScore + "%",
+                    extracted_feature_tag: extractedFeatTag,
+                    bonus_items: bonusItems,
+                    penalty_items: penaltyItems,
+                    surface_intact_rate: face.surfaceIntactPct + "%",
+                    thumbnail: face.thumbnail,
+                    comparison_capture: face.comparisonCapture
+                };
+            });
+
+            let count = Math.max(1, completedFaces.length);
+            let overallScore = Math.round(sumFinalScore / count);
+            let avgEmbScore = Math.round(sumEmbScore / count);
+            let avgLandmarkDct = Math.round((sumLandmarkScore + sumDctScore) / (count * 2));
+            let avgSurface = Math.round(sumSurface / count);
+            let avgScratchIdx = Number((totalScratchSum / count).toFixed(2));
+
+            const globalSameProduct = latestImageMatchReport?.same_product_verdict ?? (overallScore >= 68 && mismatchFaceCount <= 1);
+            const globalSummaryMsg = latestImageMatchReport?.stage2_global_summary || '';
+            const camTopologyMsg = latestImageMatchReport?.camera_topology_summary || `${displayProductName} (${count}面掃描)`;
+
+            const samePill = document.getElementById('same-product-pill');
+            if (globalSameProduct) {
+                samePill.innerText = `✅ 以圖搜圖鑑識：整體規格與樣式吻合，確認為同款「${productModelSpec}」`;
+                samePill.style.background = 'var(--success)';
+                samePill.style.color = '#000';
+            } else {
+                samePill.innerText = '🚨 以圖搜圖攔截：人像混充或產品規格樣式不符！';
+                samePill.style.background = 'var(--danger)';
+                samePill.style.color = '#fff';
+            }
+            document.getElementById('reverify-stage-detail').innerText = globalSummaryMsg;
+
+            let wearGrade = avgSurface >= 90 ? "S 級 (近全新 / 完好)" : (avgSurface >= 82 ? "A 級 (良好成色)" : "B 級 (輕微使用痕跡)");
+            document.getElementById('wear-grade-badge').innerText = `成色評級：${wearGrade}`;
+            document.getElementById('w-intact-rate').innerText = avgSurface + "%";
+            document.getElementById('w-scratch-idx').innerText = avgScratchIdx;
+            document.getElementById('w-bonus-total').innerText = `+${grandBonusTotal} 分`;
+            document.getElementById('w-penalty-total').innerText = `-${grandPenaltyTotal} 分`;
+
+            drawBiometricRadarChart(faceScoresArr);
+            document.getElementById('bio-cam-topology').innerText = camTopologyMsg;
+            document.getElementById('bio-pose-valid').innerText = `${validPoseCount} / ${count} 面為有效剛性商品且樣式相容`;
+            document.getElementById('bio-emb-score').innerText = `${avgEmbScore}% (跨尺度對齊後之樣式梯度向量)`;
+            document.getElementById('bio-landmark-score').innerText = `${avgLandmarkDct}% (25組跨長寬比無保底規格檢索)`;
+
+            document.getElementById('bio-liveness').innerText = globalSameProduct
+                ? `✅ 確認同產品 (${overallScore}分｜${count}面規格與樣式驗證通過)`
+                : `🔴 判定非同一產品或拍到人像 (${overallScore}分｜共 ${mismatchFaceCount}/${count} 面不符)`;
+            document.getElementById('bio-liveness').style.color = globalSameProduct ? "var(--success)" : "var(--danger)";
+
+            const scoreColor = (overallScore >= 68 && globalSameProduct) ? "var(--success)" : (overallScore >= 52 ? "var(--warning)" : "var(--danger)");
+            document.getElementById('score-banner').style.borderLeftColor = scoreColor;
+            document.getElementById('final-score-num').innerText = `${overallScore} 分`;
+            document.getElementById('final-score-num').style.color = scoreColor;
+            document.getElementById('verdict-badge').innerText = (overallScore >= 68 && globalSameProduct)
+                ? `🟢 以圖搜圖鑑識通過：確認為同一款 ${productModelSpec}`
+                : (overallScore >= 52 ? "🟡 存在局部規格差異・建議人工複核" : "🔴 嚴重不符：實拍為人像或與上傳照片之規格樣式不符！");
+            document.getElementById('verdict-badge').style.background = scoreColor;
+
+            document.getElementById('btn-jump-to-buyer').style.display = (operationMode === 'SELLER') ? 'block' : 'none';
+            document.getElementById('th-seller-col').style.display = (operationMode === 'BUYER') ? 'table-cell' : 'none';
+
+            const tbody = document.getElementById('buyer-compare-tbody');
+            tbody.innerHTML = '';
+            completedFaces.forEach(face => {
+                let sColHtml = (operationMode === 'BUYER') ? `<td><img src="${face.sellerThumb}"></td>` : '';
+                let fColor = (face.faceScore >= 68 && face.imageComparison?.is_same_product_face !== false) ? 'var(--success)' : (face.faceScore >= 52 ? 'var(--warning)' : 'var(--danger)');
+                tbody.innerHTML += `
+                    <tr>
+                        <td style="font-weight:bold; color:var(--primary);">${face.sectorName}</td>
+                        <td><img src="${face.cadDiagramUrl}"></td>
+                        ${sColHtml}
+                        <td><img src="${face.thumbnail}"></td>
+                        <td style="text-align:left;">${face.landmarkHtml}</td>
+                        <td style="text-align:left;">${face.vectorHtml}</td>
+                        <td>${face.bonusPenaltyHtml}</td>
+                        <td style="color:${fColor}; font-weight:bold; font-size:13px;">
+                            ${face.faceScore}分
+                            <div style="font-size:8.5px;color:#aaa;">基礎${face.baseScore} <span style="color:#6bff95;">+${face.bonusTotal}</span> <span style="color:#ff8a82;">-${face.penaltyTotal}</span></div>
+                        </td>
+                    </tr>
+                `;
+            });
+
+            const issueItems = document.getElementById('issue-items');
+            issueItems.innerHTML = '';
+            issues.forEach(m => { issueItems.innerHTML += `<div class="issue-item">${m}</div>`; });
+
+            const gallery = document.getElementById('result-gallery');
+            gallery.style.gridTemplateColumns = `repeat(${Math.min(6, count)}, 1fr)`;
+            gallery.innerHTML = '';
+            completedFaces.forEach(face => {
+                let fColor = (face.faceScore >= 68 && face.imageComparison?.is_same_product_face !== false) ? 'var(--success)' : (face.faceScore >= 52 ? 'var(--warning)' : 'var(--danger)');
+                gallery.innerHTML += `
+                    <div class="thumb-card" style="border-color:${fColor}">
+                        <img src="${face.thumbnail}">
+                        <span class="t-name">${face.sectorName}</span>
+                        <span class="t-score" style="color:${fColor}">${face.faceScore}分 (+${face.bonusTotal}/-${face.penaltyTotal})</span>
+                    </div>
+                `;
+            });
+
+            finalPayloadData = {
+                operation_mode: operationMode,
+                transaction_id: (operationMode === 'BUYER' && loadedSellerReport) ? loadedSellerReport.transaction_id : ("TX_" + Date.now()),
+                product_info: {
+                    category_code: targetClass,
+                    product_name: displayProductName,
+                    declared_model: productModelSpec,
+                    captured_face_count: count,
+                    reference_kind: 'FLEXIBLE_VIEW_IMAGES',
+                    model_3d_metadata: model3DMetadata,
+                    official_reference_images: officialReferenceImages,
+                    official_reference_sources: officialReferenceSources
+                },
+                authenticity_and_completeness: {
+                    overall_completeness_score: overallScore,
+                    same_product_verified: globalSameProduct,
+                    total_bonus_points: grandBonusTotal,
+                    total_penalty_points: grandPenaltyTotal,
+                    stage2_global_summary: globalSummaryMsg,
+                    six_face_inspection_log: faceReports
+                },
+                completed_timestamp: new Date().toISOString()
+            };
+
+            const displayClone = JSON.parse(JSON.stringify(finalPayloadData));
+            displayClone.product_info.official_reference_images = "[OFFICIAL_REF_IMAGES_SAVED]";
+            Object.values(displayClone.authenticity_and_completeness.six_face_inspection_log).forEach(st => {
+                st.thumbnail = "[THUMBNAIL_SAVED]";
+                st.comparison_capture = "[CAPTURE_SAVED]";
+            });
+            document.getElementById('json-output').innerText = JSON.stringify(displayClone, null, 2);
+
+            const targetEndpoint = (operationMode === 'BUYER') ? '/api/verify_buyer_scan' : '/api/save_scan';
+            try {
+                const res = await fetch(targetEndpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(finalPayloadData)
+                });
+                const resData = await res.json();
+                if (resData.status === 'ok') {
+                    document.getElementById('backend-sync-status').innerText = `✅ 報告已同步儲存至後端：${resData.saved_file}`;
+                    if (operationMode === 'SELLER') loadedSellerReport = finalPayloadData;
+                }
+            } catch (e) {}
+
+            // Notify parent TrustShield Mall modal when embedded via iframe
+            if (window.parent && window.parent !== window) {
+                window.parent.postMessage({
+                    type: 'TRUSTSHIELD_SCAN_COMPLETE',
+                    payload: finalPayloadData
+                }, '*');
+            }
+        }
+
+        function switchOperationMode(mode) {
+            operationMode = mode;
+            document.getElementById('tab-seller').className = (mode === 'SELLER') ? 'mode-tab active-seller' : 'mode-tab';
+            document.getElementById('tab-buyer').className = (mode === 'BUYER') ? 'mode-tab active-buyer' : 'mode-tab';
+            document.getElementById('seller-setup-panel').style.display = (mode === 'SELLER') ? 'block' : 'none';
+            document.getElementById('buyer-setup-panel').style.display = (mode === 'BUYER') ? 'block' : 'none';
+            updateMandatoryUploadValidationUI();
+            if (mode === 'BUYER') refreshSellerReportList().catch(() => {});
+        }
+
+        function toggleMirrorMode() {
+            isMirrorView = !isMirrorView;
+            video.classList.toggle('mirrored', isMirrorView);
+            const mTag = isMirrorView ? '🪞鏡像' : '🪞非鏡像';
+            document.getElementById('hud-1to1-pill').innerText = `${mTag} | 結構:--%`;
+        }
+
+        async function refreshSellerReportList() {
+            const select = document.getElementById('seller-report-select');
+            if (!select) return;
+            const res = await fetch('/api/list_seller_reports', { cache: 'no-store' });
+            const data = await res.json();
+            select.innerHTML = '';
+            const reports = Array.isArray(data.reports) ? data.reports : [];
+            if (!reports.length) {
+                select.add(new Option('尚無歷史報告（請先用賣家建檔或直接匯入 JSON）', ''));
+                return;
+            }
+            select.add(new Option('請選擇已保存的賣家報告...', ''));
+            reports.forEach(item => {
+                select.add(new Option(`${item.model}｜${item.transaction_id}｜${item.saved_at}`, item.transaction_id));
+            });
+        }
+
+        async function loadSelectedSellerReport() {
+            const txId = document.getElementById('seller-report-select')?.value;
+            if (!txId) return alert('請先選擇一份賣家報告。');
+            try {
+                const res = await fetch(`/api/get_seller_report?transaction_id=${encodeURIComponent(txId)}`);
+                const data = await res.json();
+                if (!res.ok || data.status !== 'ok') throw new Error(data.error || '讀取失敗');
+                await applyLoadedSellerReportToUI(data.report);
+            } catch (e) { alert(`載入失敗：${e.message || e}`); }
+        }
+
+        async function importSellerBaselineFile(event) {
+            const file = event.target?.files?.[0];
+            if (!file) return;
+            try {
+                const text = (await file.text()).replace(/^\uFEFF/, '').trim();
+                let parsed = JSON.parse(text);
+                if (parsed.report) parsed = parsed.report;
+                await applyLoadedSellerReportToUI(parsed);
+            } catch (e) { alert(`匯入 JSON 失敗：${e.message || e}`); }
+        }
+
+        async function applyLoadedSellerReportToUI(report) {
+            loadedSellerReport = report;
+            loadedSellerReport.is_fallback_demo = false;
+            const prodInfo = report.product_info || {};
+            const authInfo = report.authenticity_and_completeness || {};
+            const stageLog = authInfo.six_face_inspection_log || {};
+
+            document.getElementById('b-status-title').innerText = "✅ 已載入賣家基準報告";
+            document.getElementById('b-tx-id').innerText = report.transaction_id || "TX_LOADED";
+            document.getElementById('b-prod-name').innerText = prodInfo.product_name || '商品';
+            document.getElementById('b-model-spec').innerText = prodInfo.declared_model || '商品';
+            document.getElementById('b-seller-score').innerText = `${authInfo.overall_completeness_score ?? '--'} 分`;
+
+            const miniThumbs = document.getElementById('b-mini-thumbs');
+            miniThumbs.innerHTML = '';
+            Object.entries(stageLog).forEach(([fName, stData]) => {
+                const thumbSrc = stData.thumbnail || stData.comparison_capture || '';
+                if (thumbSrc) {
+                    miniThumbs.innerHTML += `<div><img src="${thumbSrc}" alt="${fName}"><span>${fName}</span></div>`;
+                }
+            });
+            if (prodInfo.official_reference_images) {
+                for (const [k, v] of Object.entries(prodInfo.official_reference_images)) {
+                    if (v) {
+                        officialReferenceImages[k] = v;
+                        await extractUploadedRefFeatures(k, v);
+                        const prev = document.getElementById(`ref-preview-${k}`);
+                        const st = document.getElementById(`ref-state-${k}`);
+                        if (prev) prev.src = v;
+                        if (st) { st.innerText = '✅ 已載入賣家參考圖'; st.style.color = 'var(--success)'; }
+                    }
+                }
+            }
+            updateMandatoryUploadValidationUI();
+        }
+
+        async function startBuyerVerificationFlow() {
+            if (!loadedSellerReport) {
+                const res = await fetch('/api/get_seller_baseline');
+                const data = await res.json();
+                if (!data.is_fallback_demo) await applyLoadedSellerReportToUI(data);
+            }
+            if (!loadedSellerReport || loadedSellerReport.is_fallback_demo) {
+                return alert('請先在賣家模式完成建檔，或於買家面板選擇/匯入賣家報告！');
+            }
+            operationMode = 'BUYER';
+            const prodInfo = loadedSellerReport.product_info || {};
+            const stageLog = loadedSellerReport.authenticity_and_completeness?.six_face_inspection_log || {};
+            sellerReferenceImages = {};
+            const savedIndices = [];
+            for (let idx = 0; idx < ALL_SCAN_STEPS.length; idx++) {
+                const st = ALL_SCAN_STEPS[idx];
+                const f = stageLog[st.name];
+                if (f && (f.comparison_capture || f.thumbnail)) {
+                    const imgB64 = f.comparison_capture || f.thumbnail;
+                    sellerReferenceImages[st.name] = imgB64;
+                    if (!officialReferenceImages[st.name]) {
+                        officialReferenceImages[st.name] = imgB64;
+                        await extractUploadedRefFeatures(st.name, imgB64);
+                    }
+                    savedIndices.push(idx);
+                }
+            }
+            targetClass = prodInfo.category_code || 'cell phone';
+            displayProductName = prodInfo.product_name || '商品';
+            productModelSpec = prodInfo.declared_model || displayProductName;
+            isGenericTracking = (targetClass === 'other');
+            if (savedIndices.length > 0) setFacePreset(savedIndices, '');
+            startCameraFlow();
+        }
+
+        async function jumpDirectlyToBuyerMode() {
+            if (finalPayloadData && finalPayloadData.operation_mode === 'SELLER') {
+                await applyLoadedSellerReportToUI(finalPayloadData);
+            }
+            switchOperationMode('BUYER');
+            document.getElementById('result-screen').style.display = 'none';
+            document.getElementById('setup-screen').style.display = 'flex';
+        }
+
+        function downloadJsonReport() {
+            if (!finalPayloadData) return;
+            const blob = new Blob([JSON.stringify(finalPayloadData, null, 2)], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${operationMode === 'BUYER' ? '買家以圖搜圖報告' : '賣家基準報告'}_${productModelSpec}_${sessionId}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        let current3DObject = null, threeRenderer = null, threeScene = null, threeCamera = null, threeControls = null, threeModelDims = null;
+
+        async function handle3DFileSelected(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            const host = document.getElementById('model3d-host');
+            const status = document.getElementById('model3d-status');
+            host.style.display = 'flex';
+            status.innerText = `⏳ 正在載入 3D 引擎與 ${file.name}...`;
+
+            try {
+                const THREE = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js');
+                const { OrbitControls } = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js');
+                const { GLTFLoader } = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js');
+                const { OBJLoader } = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/OBJLoader.js');
+                const { STLLoader } = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/STLLoader.js');
+
+                window._THREE_REF = THREE;
+                if (!threeRenderer) {
+                    threeScene = new THREE.Scene();
+                    threeScene.background = new THREE.Color(0x0a111a);
+                    threeCamera = new THREE.PerspectiveCamera(35, Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight), 0.01, 10000);
+                    threeRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+                    threeRenderer.setSize(host.clientWidth || 500, host.clientHeight || 160);
+                    host.innerHTML = '';
+                    host.appendChild(threeRenderer.domElement);
+                    threeScene.add(new THREE.HemisphereLight(0xffffff, 0x48566a, 2.0));
+                    const dirLight = new THREE.DirectionalLight(0xffffff, 2.2);
+                    dirLight.position.set(4, 5, 6);
+                    threeScene.add(dirLight);
+                    threeControls = new OrbitControls(threeCamera, threeRenderer.domElement);
+                    const anim = () => { requestAnimationFrame(anim); threeControls.update(); threeRenderer.render(threeScene, threeCamera); };
+                    anim();
+                }
+
+                if (current3DObject) threeScene.remove(current3DObject);
+                const ext = file.name.split('.').pop().toLowerCase();
+                const buffer = await file.arrayBuffer();
+                let obj;
+                if (ext === 'glb' || ext === 'gltf') {
+                    const gltf = await (new GLTFLoader()).parseAsync(buffer, '');
+                    obj = gltf.scene;
+                } else if (ext === 'obj') {
+                    obj = (new OBJLoader()).parse(new TextDecoder().decode(buffer));
+                } else if (ext === 'stl') {
+                    const geom = (new STLLoader()).parse(buffer);
+                    geom.computeVertexNormals();
+                    obj = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({ color: 0xd0d8e0, metalness: 0.35, roughness: 0.35 }));
+                }
+                current3DObject = obj;
+                threeScene.add(obj);
+
+                const box = new THREE.Box3().setFromObject(obj);
+                const size = box.getSize(new THREE.Vector3());
+                const center = box.getCenter(new THREE.Vector3());
+                obj.position.sub(center);
+                const maxDim = Math.max(size.x, size.y, size.z, 0.001) * 2.5;
+                threeCamera.position.set(maxDim * 0.85, maxDim * 0.6, maxDim * 1.1);
+                threeCamera.updateProjectionMatrix();
+                threeModelDims = [size.x, size.y, size.z].map(v => Number(v.toFixed(3)));
+
+                document.getElementById('model3d-actions').style.display = 'grid';
+                status.innerText = `✅ 已載入 3D 模型 ${file.name}（尺寸 ${threeModelDims.join('×')}），請點下方按鈕自動填入各面圖片！`;
+                status.style.color = 'var(--success)';
+            } catch (err) {
+                status.innerText = `❌ 3D 模型載入失敗：${err.message || err}`;
+                status.style.color = 'var(--danger)';
+            }
+        }
+
+        async function generate3DViewsToRefs() {
+            if (!current3DObject || !threeRenderer || !window._THREE_REF) return;
+            const THREE = window._THREE_REF;
+            const box = new THREE.Box3().setFromObject(current3DObject);
+            const sphere = box.getBoundingSphere(new THREE.Sphere());
+            const r = Math.max(2.6 * sphere.radius, 0.1);
+            const dirs = {
+                '背面': [new THREE.Vector3(0,0,-1), new THREE.Vector3(0,1,0)],
+                '右側': [new THREE.Vector3(1,0,0), new THREE.Vector3(0,1,0)],
+                '正面': [new THREE.Vector3(0,0,1), new THREE.Vector3(0,1,0)],
+                '左側': [new THREE.Vector3(-1,0,0), new THREE.Vector3(0,1,0)],
+                '正頂部': [new THREE.Vector3(0,1,0), new THREE.Vector3(0,0,-1)],
+                '正底部': [new THREE.Vector3(0,-1,0), new THREE.Vector3(0,0,1)]
+            };
+            for (const [fName, [dVec, uVec]] of Object.entries(dirs)) {
+                threeCamera.up.copy(uVec);
+                threeCamera.position.copy(dVec.clone().multiplyScalar(r));
+                threeCamera.lookAt(0, 0, 0);
+                threeCamera.updateProjectionMatrix();
+                threeRenderer.render(threeScene, threeCamera);
+                const dUrl = threeRenderer.domElement.toDataURL('image/jpeg', 0.92);
+                officialReferenceImages[fName] = dUrl;
+                officialReferenceSources[fName] = 'USER_3D_MODEL_RENDER';
+                await extractUploadedRefFeatures(fName, dUrl);
+                const prev = document.getElementById(`ref-preview-${fName}`);
+                const st = document.getElementById(`ref-state-${fName}`);
+                if (prev) prev.src = dUrl;
+                if (st) { st.innerText = '✅ 已由 3D 模型自動填入'; st.style.color = 'var(--success)'; }
+            }
+            model3DMetadata = { dimensions: threeModelDims };
+            updateMandatoryUploadValidationUI();
+            document.getElementById('model3d-status').innerText = '✅ 已成功將 3D 模型渲染至所有面向圖片並解鎖掃描按鈕！';
+        }
+
+        function clear3DModel() {
+            document.getElementById('model3d-host').style.display = 'none';
+            document.getElementById('model3d-actions').style.display = 'none';
+            document.getElementById('model3d-status').innerText = '已清除 3D 模型';
+            current3DObject = null;
+        }
+    </script>
+</body>
+</html>

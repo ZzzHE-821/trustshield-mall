@@ -1,0 +1,328 @@
+import { analyzeTextWithGemini } from './apiClient.js';
+
+const PROFANITY_RE = /(幹你|靠北|三小|白痴|智障|去死|垃圾店|死全家|操你|王八)/i;
+const LOGISTICS_FAULT_RE = /(黑貓|超商|物流|宅配|貨運|配送).{0,12}(太慢|延遲|壓扁|摔到|態度差)/;
+const SARCASM_POS_RE = /(太爛了吧|好扯喔|氣死).{0,15}(帥到|美到|好用|被問爆|回購|質感爆表)/;
+const WRONG_ITEM_RE = /(我要的是|我買的是|訂的是|下單的是|買的是).{1,20}(給我|寄來|送來|變成|收到)/;
+const SHILL_PHRASES = ['超讚超推大家快買', 'CP值爆表不買後悔', '五星好評大推必買'];
+
+const SEVERE_NEG_KW = [
+  '假貨', '仿冒', '空包彈', '不能用', '故障', '斷電', '詐騙', '破損', '不給退', '推諉', '螢幕破',
+  '不一樣', '不符', '不符合', '寄錯', '送錯', '給錯', '貨不對板', '掉包', '調包', '缺件',
+  '少寄', '漏寄', '少件', '瑕疵', '壞掉', '壞了', '裂開', '碎掉', '二手', '翻新',
+  '拆封過', '已拆封', '不理人', '已讀不回', '封鎖', '騙人', '欺騙', '盜版', '山寨', '災情',
+];
+const MILD_NEG_KW = [
+  '色差', '偏慢', '普通', '小刮痕', '不太滿意', '不好', '很差', '超雷', '失望', '微卡',
+  '不推', '不推薦', '不滿意', '不舒服', '偏貴', '太貴', '粗糙', '有待加強', '落差', '偏小',
+  '偏大', '難用', '退貨', '退錢', '很慢', '等很久', '態度差', '敷衍', '糟糕', '踩雷', '超爛', '很爛',
+];
+const POS_KW = [
+  '正品', '質感', '出貨快', '包裝完整', '推薦', '穩定', '安心', '不錯', '好用', '極佳',
+  '優質', '相符', '一致', '符合', '滿意', '喜歡', '超棒', '很棒', '很讚', '超讚',
+  '實用', '划算', '物超所值', '快速', '用心', '親切', '專業', '回購', '值得', '好評',
+  '完美', '無瑕疵', '順暢', '超快',
+];
+
+function isGibberish(text) {
+  const t = (text || '').trim();
+  if (!t || t.length < 3) return true;
+  // Whole string is 1-2 characters repeated 4+ times (e.g. aaaaa, 111111, 哈哈哈哈哈)
+  if (/^(.{1,2})\1{3,}$/.test(t)) return true;
+  // No Chinese characters and no Latin letters (pure symbols/numbers)
+  if (/^[^a-zA-Z\u4e00-\u9fff]+$/.test(t)) return true;
+  // Pure ASCII without spaces (keyboard mash or alphanumeric spam like asdfgh111111)
+  if (!/[\u4e00-\u9fff]/.test(t) && !/\s/.test(t) && t.length >= 6) {
+    if (/(asdf|qwer|zxcv|hjkl|12345|00000)/i.test(t)) return true;
+    if (/[a-zA-Z]/.test(t) && /\d{3,}/.test(t)) return true;
+    if (/[bcdfghjklmnpqrstvwxyz]{5,}/i.test(t)) return true;
+  }
+  return false;
+}
+
+function extractLocalKeywords(text) {
+  const stop = new Set([
+    '什麼', '這個', '那個', '可以', '就是', '因為', '所以', '但是', '而且', '如果',
+    '大家', '請問', '覺得', '問題', '我要', '的是', '給我', '送來', '實際', '真的',
+  ]);
+  const tokens = (text || '').match(/[\u4e00-\u9fff]{2,4}/g) || [];
+  const clean = [];
+  for (const tok of tokens) {
+    if (!stop.has(tok) && !clean.includes(tok)) {
+      clean.push(tok);
+      if (clean.length >= 3) break;
+    }
+  }
+  return clean;
+}
+
+/**
+ * Local multi-layer semantic & noise classifier.
+ * Text semantics strictly override star ratings (catches 5-star reviews complaining about defects).
+ */
+export function classifySingleOpinionLocal(text, rating = null) {
+  const t = (text || '').trim();
+  if (isGibberish(t)) {
+    return {
+      accepted: false,
+      polarity: 'rejected',
+      score: 0,
+      rejectReason: '無意義亂碼、重複字元或過短灌水',
+      keywords: [],
+      mismatchWarning: false,
+    };
+  }
+  if (PROFANITY_RE.test(t)) {
+    return {
+      accepted: false,
+      polarity: 'rejected',
+      score: 0,
+      rejectReason: '粗俗髒話／純情緒謾罵（無具體商品事實）',
+      keywords: [],
+      mismatchWarning: false,
+    };
+  }
+  if (SHILL_PHRASES.some((p) => t.includes(p))) {
+    return {
+      accepted: false,
+      polarity: 'rejected',
+      score: 0,
+      rejectReason: '疑似水軍高度雷同灌水模板',
+      keywords: [],
+      mismatchWarning: false,
+    };
+  }
+  if (LOGISTICS_FAULT_RE.test(t) && !['瑕疵', '故障', '假貨', '缺件'].some((k) => t.includes(k))) {
+    return {
+      accepted: false,
+      polarity: 'rejected',
+      score: 0,
+      rejectReason: '物流配送責任（非賣家商品品質問題）',
+      keywords: [],
+      mismatchWarning: false,
+    };
+  }
+  if (SARCASM_POS_RE.test(t)) {
+    return {
+      accepted: false,
+      polarity: 'rejected',
+      score: 0,
+      rejectReason: '反串語氣（文字與字面極度矛盾，隔離不計分）',
+      keywords: [],
+      mismatchWarning: false,
+    };
+  }
+
+  const wrongItemMatched = WRONG_ITEM_RE.test(t);
+  const foundSevere = SEVERE_NEG_KW.filter((k) => t.includes(k));
+  const foundMild = MILD_NEG_KW.filter((k) => t.includes(k));
+  const foundPos = POS_KW.filter((k) => t.includes(k));
+
+  if (wrongItemMatched || foundSevere.length > 0) {
+    const kws = [...(wrongItemMatched ? ['寄錯商品'] : []), ...foundSevere].slice(0, 3);
+    return {
+      accepted: true,
+      polarity: 'negative_severe',
+      score: -0.9,
+      rejectReason: '',
+      keywords: kws.length > 0 ? kws : ['商品不符'],
+      mismatchWarning: rating !== null && rating >= 4,
+    };
+  }
+
+  if (foundMild.length > 0 || /(雷品|氣死)/.test(t)) {
+    return {
+      accepted: true,
+      polarity: 'negative_mild',
+      score: -0.5,
+      rejectReason: '',
+      keywords: foundMild.length > 0 ? foundMild.slice(0, 3) : ['品質欠佳'],
+      mismatchWarning: rating !== null && rating >= 4,
+    };
+  }
+
+  if (foundPos.length > 0) {
+    if (rating !== null && rating <= 2) {
+      const kws = extractLocalKeywords(t);
+      return {
+        accepted: true,
+        polarity: 'negative_mild',
+        score: -0.45,
+        rejectReason: '',
+        keywords: kws.length > 0 ? kws : foundPos.slice(0, 3),
+        mismatchWarning: false,
+      };
+    }
+    return {
+      accepted: true,
+      polarity: rating === 5 ? 'positive_strong' : 'positive_mild',
+      score: rating === 5 ? 0.9 : 0.75,
+      rejectReason: '',
+      keywords: foundPos.slice(0, 3),
+      mismatchWarning: false,
+    };
+  }
+
+  if (t.length >= 4 && rating !== null) {
+    const fallbackKws = extractLocalKeywords(t);
+    if (rating <= 2) {
+      const isSevere = rating === 1 && t.length >= 8;
+      return {
+        accepted: true,
+        polarity: isSevere ? 'negative_severe' : 'negative_mild',
+        score: isSevere ? -0.8 : -0.55,
+        rejectReason: '',
+        keywords: fallbackKws.length > 0 ? fallbackKws : ['體驗欠佳'],
+        mismatchWarning: false,
+      };
+    }
+    if (rating === 3) {
+      return {
+        accepted: true,
+        polarity: 'positive_mild',
+        score: 0.25,
+        rejectReason: '',
+        keywords: fallbackKws.length > 0 ? fallbackKws : ['一般評價'],
+        mismatchWarning: false,
+      };
+    }
+    if (rating >= 4) {
+      return {
+        accepted: true,
+        polarity: rating === 5 ? 'positive_strong' : 'positive_mild',
+        score: rating === 5 ? 0.9 : 0.7,
+        rejectReason: '',
+        keywords: fallbackKws.length > 0 ? fallbackKws : ['品質穩定'],
+        mismatchWarning: false,
+      };
+    }
+  }
+
+  return {
+    accepted: false,
+    polarity: 'rejected',
+    score: 0,
+    rejectReason: '純情緒宣洩或缺乏具體商品事實依據',
+    keywords: [],
+    mismatchWarning: false,
+  };
+}
+
+/**
+ * Classify a newly submitted buyer review (uses Gemini when VITE_GEMINI_API_KEY is set).
+ */
+export async function classifyNewBuyerReview(text, rating) {
+  const prompt =
+    `你是電商輿情風控分析師。請分析這則買家商品評論（星等 ${rating} 星，內容：「${text}」）。\n` +
+    `規則：1. 若為髒話/無意義亂碼/水軍灌水/純物流延誤/反串/純情緒無事實 -> accepted=false。\n` +
+    `2. 即使買家給 5 顆星，只要內文在說商品瑕疵、故障、不好用 -> accepted=true 且歸類負評，並設 mismatchWarning=true。\n` +
+    `請回傳 JSON：{"accepted":true,"polarity":"positive_strong|positive_mild|negative_mild|negative_severe|rejected","score":-1到1,"rejectReason":"","keywords":["2到4字詞"],"mismatchWarning":false}`;
+
+  const ai = await analyzeTextWithGemini(prompt);
+  if (ai && typeof ai.accepted === 'boolean') {
+    return ai;
+  }
+  return classifySingleOpinionLocal(text, rating);
+}
+
+/**
+ * Aggregate a product's site + PTT/Dcard/Threads opinion records into:
+ * - deduction (0..10), blockedSavings, formulaBreakdown
+ * - Word Cloud compact terms
+ * - Pie Chart distribution
+ * - Full raw data rows
+ */
+export function buildProductOpinionReport(opinions = []) {
+  const counts = {
+    positive_strong: 0,
+    positive_mild: 0,
+    negative_mild: 0,
+    negative_severe: 0,
+  };
+
+  const kwFreq = new Map();
+  const kwPol = new Map();
+  const rejectedRecords = [];
+  let ghostbannedCount = 0;
+
+  for (const item of opinions) {
+    if (item.ghostbanned) {
+      ghostbannedCount += 1;
+      continue;
+    }
+    if (item.accepted) {
+      if (counts[item.polarity] !== undefined) {
+        counts[item.polarity] += 1;
+      }
+      for (const kw of item.keywords || []) {
+        const cleanKw = String(kw).trim().slice(0, 6);
+        if (!cleanKw) continue;
+        kwFreq.set(cleanKw, (kwFreq.get(cleanKw) || 0) + 1);
+        kwPol.set(
+          cleanKw,
+          item.polarity.startsWith('negative') ? 'negative' : 'positive'
+        );
+      }
+    } else {
+      rejectedRecords.push(item);
+    }
+  }
+
+  const acceptedTotal =
+    counts.positive_strong +
+    counts.positive_mild +
+    counts.negative_mild +
+    counts.negative_severe;
+
+  const mildContrib = counts.negative_mild * 0.6;
+  const severeContrib = counts.negative_severe * 1.4;
+  const weightedNeg = mildContrib + severeContrib;
+  const newProductShieldActive = acceptedTotal < 3;
+
+  let deduction = 0;
+  if (!newProductShieldActive && weightedNeg > 0) {
+    const negRate = weightedNeg / acceptedTotal;
+    deduction = Math.min(10, Math.max(1, Math.round(negRate * 12)));
+  }
+
+  // Estimate how many points were saved by isolating shill/profanity/logistics noise
+  const hypotheticalTotal = acceptedTotal + rejectedRecords.length;
+  const hypotheticalNeg = weightedNeg + rejectedRecords.length * 0.8;
+  const hypotheticalDed =
+    hypotheticalTotal >= 3 && hypotheticalNeg > 0
+      ? Math.min(10, Math.round((hypotheticalNeg / hypotheticalTotal) * 12))
+      : 0;
+  const savedPoints = Math.max(0, hypotheticalDed - deduction);
+
+  const wordCloud = Array.from(kwFreq.entries())
+    .map(([text, value]) => ({
+      text,
+      value,
+      polarity: kwPol.get(text) || 'positive',
+    }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 26);
+
+  return {
+    acceptedTotal,
+    rejectedTotal: rejectedRecords.length,
+    ghostbannedCount,
+    newProductShieldActive,
+    deduction,
+    savedPoints,
+    counts,
+    formulaBreakdown: {
+      mildCount: counts.negative_mild,
+      mildWeight: 0.6,
+      mildContrib: Number(mildContrib.toFixed(2)),
+      severeCount: counts.negative_severe,
+      severeWeight: 1.4,
+      severeContrib: Number(severeContrib.toFixed(2)),
+      weightedNeg: Number(weightedNeg.toFixed(2)),
+      weightedNegRatePct: acceptedTotal > 0 ? Math.round((weightedNeg / acceptedTotal) * 100) : 0,
+    },
+    rejectedRecords,
+    wordCloud,
+    rawRecords: opinions.filter((o) => !o.ghostbanned),
+  };
+}

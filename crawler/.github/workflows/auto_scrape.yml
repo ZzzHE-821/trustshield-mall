@@ -1,0 +1,39 @@
+name: TrustShield External Opinion Crawler
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      keyword:
+        description: 'Product or brand keyword to crawl'
+        required: false
+        default: 'iPhone 15'
+      product_id:
+        description: 'Target Firestore product ID'
+        required: false
+        default: 'prod-iphone15'
+
+jobs:
+  crawl-opinions:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r crawler/requirements.txt
+
+      - name: Run PTT / Dcard / Threads crawler and semantic scoring
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          python crawler/opinion_crawler.py \
+            --keyword "${{ github.event.inputs.keyword || 'iPhone 15' }}" \
+            --product-id "${{ github.event.inputs.product_id || 'prod-iphone15' }}"
