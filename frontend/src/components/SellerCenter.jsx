@@ -143,7 +143,9 @@ export default function SellerCenter({
         imageBase64: certImage,
         apiResult: result,
       });
-      setCertMsg(result.reason || '已送出憑證查核');
+      setCertMsg(
+        `${result.reason || '已完成系統查核'}（已送交管理員「憑證覆核」佇列，核准後正式發放加分）`
+      );
       setLastCertResult(result);
       setCertNumber('');
       setCertImage('');
@@ -517,9 +519,7 @@ export default function SellerCenter({
                 <FileCheck className="w-4 h-4 text-sky-600" /> 源頭憑證上傳與自動查核 (+10 分)
               </h3>
               <p className="text-slate-500">
-                串接後端 <code className="bg-slate-100 px-1 rounded">/api/verify-cert</code> 即時連線政府公開資料庫：
-                <strong>經濟部標檢局 BSMI</strong>（如 <code className="bg-slate-100 px-1 rounded">R33057</code>、<code className="bg-slate-100 px-1 rounded">CI339060573209</code>）與
-                <strong>經濟部商工登記公開 API</strong>（8 碼統編如 <code className="bg-slate-100 px-1 rounded">22099131</code>）；SGS 與原廠授權書則附帶商工核驗並送交覆核。
+                串接後端 <code className="bg-slate-100 px-1 rounded">/api/verify-cert</code> 即時連線政府公開資料庫初查（經濟部標檢局 BSMI、商工登記統編）或檢驗報告；所有上傳憑證皆會<strong>送交平台管理員「憑證覆核」審核通過</strong>後正式發放 +10 分（Google Maps 為 +5 分）。
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <select
@@ -613,12 +613,21 @@ export default function SellerCenter({
                         <span className="font-mono font-semibold text-slate-800">[{c.certType}] {c.certNumber}</span>
                         <span className="font-bold">
                           {c.status === 'verified'
-                            ? `✅ 通過 (+${c.apiResult?.credit_delta ?? (c.certType === 'GOOGLE_MAPS' ? 5 : 10)}分)`
+                            ? `✅ 管理員已核准 (+${c.apiResult?.credit_delta ?? (c.certType === 'GOOGLE_MAPS' ? 5 : 10)}分)`
                             : c.status === 'rejected'
-                              ? '❌ 駁回'
-                              : '⏳ 待管理員覆核'}
+                              ? '❌ 管理員已駁回'
+                              : c.apiResult?.status === 'verified'
+                                ? '⏳ 初查通過・待管理員審核'
+                                : c.apiResult?.status === 'rejected'
+                                  ? '⏳ 初查異常・待管理員審核'
+                                  : '⏳ 待管理員審核'}
                         </span>
                       </div>
+                      {c.adminReviewNote && (
+                        <div className="text-[10px] text-indigo-700 font-medium">
+                          管理員備註：{c.adminReviewNote}
+                        </div>
+                      )}
                       {c.apiResult?.gov_record?.certificate_no && (
                         <div className="text-slate-600">
                           🏛️ 標檢局證書 {c.apiResult.gov_record.certificate_no} ・ {c.apiResult.gov_record.applicant} ・ {c.apiResult.gov_record.cert_status}（{c.apiResult.gov_record.expiry_date}）

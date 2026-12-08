@@ -1600,82 +1600,118 @@ export default function App() {
 
   const handleSubmitCert = (sellerId, { certType, certNumber, imageBase64, apiResult }) => {
     const seller = state.sellers.find((s) => s.id === sellerId);
+    const certId = `cert-${Date.now()}`;
     const sub = {
-      id: `cert-${Date.now()}`,
+      id: certId,
       sellerId,
       sellerName: seller?.name || '賣家',
       certType,
       certNumber,
       imageBase64,
-      status: apiResult.status,
+      status: 'pending_admin_review',
       apiResult,
       createdAt: new Date().toISOString(),
     };
 
-    setState((prev) => {
-      const nextLogs = [...prev.creditLogs];
-      const normalizedNum = String(certNumber || '').trim().toUpperCase();
-      const alreadyVerified = prev.certSubmissions.some(
-        (c) =>
-          c.sellerId === sellerId &&
-          c.certType === certType &&
-          String(c.certNumber || '').trim().toUpperCase() === normalizedNum &&
-          c.status === 'verified'
-      );
-      if (apiResult.status === 'verified' && !alreadyVerified) {
-        const gainedDelta = Number(apiResult.credit_delta || 10);
-        nextLogs.push({
-          id: `log-cert-${Date.now()}`,
-          sellerId,
-          ruleCode: 'SOURCE_CERT',
-          title: `源頭憑證驗證通過（${certType} ${certNumber}）`,
-          delta: gainedDelta,
-          evidence: apiResult.reason,
-          timestamp: new Date().toISOString(),
-        });
-      }
-      return {
-        ...prev,
-        certSubmissions: [sub, ...prev.certSubmissions],
-        creditLogs: nextLogs,
-      };
-    });
+    const preCheckLabel =
+      apiResult?.status === 'verified'
+        ? '✅ 政府資料庫初查通過（待管理員核准給分）'
+        : apiResult?.status === 'rejected'
+          ? '⚠️ 自動初查異常（請管理員覆核決定）'
+          : '⏳ 待管理員人工核對憑證';
+
+    setState((prev) => ({
+      ...prev,
+      certSubmissions: [sub, ...prev.certSubmissions],
+      notifications: [
+        pushNotification({
+          targetRole: 'admin',
+          title: `📄 源頭憑證待審核：[${certType}] ${certNumber}`,
+          message: `${seller?.name || '賣家'} 已上傳憑證（${preCheckLabel}），請至「憑證覆核」審核通過或駁回。`,
+        }),
+        ...prev.notifications,
+      ],
+    }));
+    showToast('⏳ 憑證已完成自動查核並送交管理員審核，核准後將發放信用加分！');
   };
 
-  const handleReviewCert = (certId, approved) => {
+  const handleReviewCert = (certId, approved, reviewNote = '') => {
     const cert = state.certSubmissions.find((c) => c.id === certId);
     if (!cert) return;
-    const gainedDelta = cert.certType === 'GOOGLE_MAPS' ? 5 : 10;
+    const gainedDelta = cert.certType === 'GOOGLE_MAPS' ? 5 : Number(cert.apiResult?.credit_delta || 10);
+    const normalizedNum = String(cert.certNumber || '').trim().toUpperCase();
+    const noteText = String(reviewNote || '').trim();
+
+    const isMatchingCertLog = (log) =>
+      log.sellerId === cert.sellerId &&
+      log.ruleCode === 'SOURCE_CERT' &&
+      (log.certId === cert.id ||
+        (normalizedNum && String(log.title || '').toUpperCase().includes(normalizedNum)));
+
     setState((prev) => {
-      const nextLogs = [...prev.creditLogs];
+      let nextLogs = [...prev.creditLogs];
       if (approved) {
-        nextLogs.push({
-          id: `log-cert-adm-${Date.now()}`,
-          sellerId: cert.sellerId,
-          ruleCode: 'SOURCE_CERT',
-          title: `源頭憑證人工覆核通過（${cert.certType} ${cert.certNumber}）`,
-          delta: gainedDelta,
-          evidence: '管理員核對印鑑、統編與效期通過',
-          timestamp: new Date().toISOString(),
-        });
+        const hasActiveLog = nextLogs.some((l) => isMatchingCertLog(l) && !l.revokedByAdmin);
+        if (!hasActiveLog) {
+          const hadRevokedLog = nextLogs.some((l) => isMatchingCertLog(l) && l.revokedByAdmin);
+          if (hadRevokedLog) {
+            nextLogs = nextLogs.map((l) =>
+              isMatchingCertLog(l) && l.revokedByAdmin
+                ? {
+                    ...l,
+                    revokedByAdmin: false,
+                    evidence: noteText || '管理員人工複查改判通過並恢復加分',
+                  }
+                : l
+            );
+          } else {
+            nextLogs.push({
+              id: `log-cert-adm-${Date.now()}`,
+              certId: cert.id,
+              sellerId: cert.sellerId,
+              ruleCode: 'SOURCE_CERT',
+              title: `源頭憑證管理員審核通過（${cert.certType} ${cert.certNumber}）`,
+              delta: gainedDelta,
+              evidence: noteText || '管理員核對政府公開資料庫初查結果與憑證原件通過',
+              timestamp: new Date().toISOString(),
+            });
+          }
+        }
+      } else {
+        nextLogs = nextLogs.map((l) =>
+          isMatchingCertLog(l) && !l.revokedByAdmin ? { ...l, revokedByAdmin: true } : l
+        );
       }
+
+      const defaultNote = approved ? '管理員核對通過並發放加分' : '管理員審核駁回／未通過核對';
+
       return {
         ...prev,
         certSubmissions: prev.certSubmissions.map((c) =>
-          c.id === certId ? { ...c, status: approved ? 'verified' : 'rejected' } : c
+          c.id === certId
+            ? {
+                ...c,
+                status: approved ? 'verified' : 'rejected',
+                adminReviewNote: noteText || defaultNote,
+                reviewedAt: new Date().toISOString(),
+              }
+            : c
         ),
         creditLogs: nextLogs,
         notifications: [
           pushNotification({
             targetRole: 'seller',
             targetSellerId: cert.sellerId,
-            title: approved ? `憑證審核通過 (+${gainedDelta} 分)` : `憑證審核駁回`,
-            message: `${cert.certType} (${cert.certNumber}) ${approved ? `已核准並加計 ${gainedDelta} 分` : '未通過核對，請重新補件'}。`,
+            title: approved ? `✅ 源頭憑證審核通過 (+${gainedDelta} 分)` : '❌ 源頭憑證審核駁回',
+            message: `${cert.certType} (${cert.certNumber}) ${
+              approved ? `已由管理員核准並加計 ${gainedDelta} 分` : `未通過審核（${noteText || '請確認編號或憑證原件後重新補件'}）`
+            }。`,
           }),
           ...prev.notifications,
         ],
       };
     });
+    showToast(approved ? `✅ 已核准憑證並為賣家加計 +${gainedDelta} 分` : '❌ 已駁回該筆源頭憑證申請');
   };
 
   const handleSaveTerms = (sellerId, termsDraft, evalRes) => {

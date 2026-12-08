@@ -14,6 +14,8 @@ import {
   Unlock,
   Lock,
   UserCheck,
+  ZoomIn,
+  X,
 } from 'lucide-react';
 import { INTEGRATION_FLAGS, ENV, setCustomPythonApiUrl } from '../config/env.js';
 import { fetchBackendCrawlLogs, fetchBackendScanHistory } from '../engines/apiClient.js';
@@ -63,6 +65,8 @@ export default function AdminCenter({
   const [scanLogs, setScanLogs] = useState([]);
   const [siteNlpAuditResults, setSiteNlpAuditResults] = useState([]);
   const [customApiInput, setCustomApiInput] = useState(ENV.PYTHON_API_URL || '');
+  const [certReviewNotes, setCertReviewNotes] = useState({});
+  const [zoomCertImg, setZoomCertImg] = useState(null);
 
   const yellowAppealSellers = sellers.filter((s) => s.yellowAppealActive);
 
@@ -332,23 +336,63 @@ export default function AdminCenter({
         </div>
       )}
 
-      {adminTab === 'certs' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
-          <h3 className="text-sm font-bold text-slate-900">📄 源頭憑證待人工覆核佇列（BSMI / SGS / 原廠授權書）</h3>
-          {certSubmissions.length === 0 ? (
-            <div className="text-xs text-slate-400 py-8 text-center">尚無待審核憑證提交</div>
-          ) : (
-            certSubmissions.map((c) => (
-              <div key={c.id} className="p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-4 text-xs">
-                <div className="space-y-1">
-                  <div className="font-bold text-slate-900">
-                    {c.sellerName} ・ [{c.certType}] 編號：{c.certNumber}
+      {adminTab === 'certs' && (() => {
+        const reviewedCerts = certSubmissions.filter((c) => c.status !== 'pending_admin_review');
+
+        const renderCertCard = (c) => {
+          const preCheckStatus = c.apiResult?.status;
+          const certDelta = c.certType === 'GOOGLE_MAPS' ? 5 : Number(c.apiResult?.credit_delta || 10);
+          const noteVal = certReviewNotes[c.id] || '';
+          const preBadge =
+            preCheckStatus === 'verified'
+              ? {
+                  cls: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+                  text: '🏛️ 政府資料庫自動初查通過（建議核准）',
+                }
+              : preCheckStatus === 'rejected'
+                ? {
+                    cls: 'bg-rose-100 text-rose-800 border-rose-200',
+                    text: '⚠️ 系統自動初查異常／格式不符（建議駁回）',
+                  }
+                : {
+                    cls: 'bg-amber-100 text-amber-800 border-amber-200',
+                    text: '🔍 待人工核對憑證原件',
+                  };
+
+          return (
+            <div
+              key={c.id}
+              className={`p-4 rounded-xl border space-y-3 text-xs ${
+                c.status === 'pending_admin_review'
+                  ? 'border-amber-300 bg-amber-50/30'
+                  : 'border-slate-200 bg-slate-50/50'
+              }`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1.5 flex-1 min-w-[240px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-sm text-slate-900">
+                      {c.sellerName} ・ [{c.certType}] 編號：{c.certNumber}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${preBadge.cls}`}>
+                      {preBadge.text}
+                    </span>
                   </div>
-                  <div className="text-slate-500">{c.apiResult?.reason}</div>
+                  <div className="text-slate-600">{c.apiResult?.reason || '已送交系統查核'}</div>
                   {c.apiResult?.gov_record && (
-                    <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700 space-y-0.5">
-                      <div className="font-semibold text-slate-900">
-                        🏛️ {c.apiResult.gov_record.source}
+                    <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-700 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-slate-900">
+                        <span>🏛️ {c.apiResult.gov_record.source}</span>
+                        {c.apiResult.gov_record.source_url && (
+                          <a
+                            href={c.apiResult.gov_record.source_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-sky-600 hover:underline font-semibold"
+                          >
+                            官方資料庫查詢 ↗
+                          </a>
+                        )}
                       </div>
                       {c.apiResult.gov_record.certificate_no && (
                         <div>
@@ -363,37 +407,128 @@ export default function AdminCenter({
                       )}
                     </div>
                   )}
-                  {c.imageBase64 && (
-                    <img src={c.imageBase64} alt="憑證" className="w-28 h-20 object-cover rounded border mt-1" />
+                  {c.adminReviewNote && (
+                    <div className="text-[11px] text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-lg font-medium">
+                      📝 管理員審核備註：{c.adminReviewNote}
+                    </div>
                   )}
                 </div>
+
+                {c.imageBase64 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setZoomCertImg({
+                        title: `${c.sellerName} ・ [${c.certType}] ${c.certNumber}`,
+                        src: c.imageBase64,
+                      })
+                    }
+                    className="group relative shrink-0 rounded-lg border border-slate-300 overflow-hidden bg-white"
+                    title="點擊放大檢視憑證圖片"
+                  >
+                    <img src={c.imageBase64} alt="憑證原件" className="w-32 h-24 object-contain p-1" />
+                    <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-slate-900/80 text-white text-[10px] inline-flex items-center gap-0.5">
+                      <ZoomIn className="w-2.5 h-2.5" /> 放大
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80">
+                <input
+                  type="text"
+                  value={noteVal}
+                  onChange={(e) =>
+                    setCertReviewNotes((prev) => ({ ...prev, [c.id]: e.target.value }))
+                  }
+                  placeholder="輸入審核備註（選填：如核對統一編號、憑證印鑑或補件說明）..."
+                  className="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                />
+
                 {c.status === 'pending_admin_review' ? (
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => onReviewCert(c.id, true)}
-                      className="px-3.5 py-2 rounded-lg bg-emerald-600 text-white font-bold"
+                      onClick={() => onReviewCert(c.id, true, noteVal)}
+                      className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm"
                     >
-                      ✅ 核准通過 (+10 分)
+                      ✅ 核准通過 (+{certDelta} 分)
                     </button>
                     <button
                       type="button"
-                      onClick={() => onReviewCert(c.id, false)}
-                      className="px-3.5 py-2 rounded-lg bg-rose-600 text-white font-bold"
+                      onClick={() => onReviewCert(c.id, false, noteVal)}
+                      className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold shadow-sm"
                     >
-                      ❌ 駁回造假/不符
+                      ❌ 駁回申請
+                    </button>
+                  </div>
+                ) : c.status === 'verified' ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold">
+                      ✅ 管理員已核准 (+{certDelta}分)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onReviewCert(c.id, false, noteVal || '管理員複查撤銷核准並改為駁回')
+                      }
+                      className="px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 font-bold"
+                    >
+                      ↩️ 撤銷核准改駁回
                     </button>
                   </div>
                 ) : (
-                  <span className="font-bold text-slate-600">
-                    {c.status === 'verified' ? '✅ 已核准 (+10分)' : '❌ 已駁回'}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 font-bold">
+                      ❌ 管理員已駁回
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onReviewCert(c.id, true, noteVal || '管理員人工複查改判核准')
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                    >
+                      ✅ 改判核准通過 (+{certDelta} 分)
+                    </button>
+                  </div>
                 )}
               </div>
-            ))
-          )}
-        </div>
-      )}
+            </div>
+          );
+        };
+
+        return (
+          <div className="space-y-5">
+            <div className="bg-white rounded-2xl border border-amber-300 p-5 space-y-3 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">
+                  ⏳ 待管理員審核源頭憑證佇列（{pendingCerts.length} 件待審）
+                </h3>
+                <span className="text-xs text-slate-500">
+                  賣家上傳憑證並完成政府資料庫自動初查後，需經管理員核准才正式發放 +10 / +5 分
+                </span>
+              </div>
+              {pendingCerts.length === 0 ? (
+                <div className="text-xs text-slate-400 py-8 text-center">目前無待審核源頭憑證</div>
+              ) : (
+                <div className="space-y-3">{pendingCerts.map(renderCertCard)}</div>
+              )}
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 shadow-sm">
+              <h3 className="text-sm font-bold text-slate-900">
+                📁 已完成憑證審核歸檔（{reviewedCerts.length}）
+              </h3>
+              {reviewedCerts.length === 0 ? (
+                <div className="text-xs text-slate-400 py-6 text-center">尚無已完成審核紀錄</div>
+              ) : (
+                <div className="space-y-3">{reviewedCerts.map(renderCertCard)}</div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {adminTab === 'bank' && (
         <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
@@ -1123,6 +1258,34 @@ export default function AdminCenter({
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {zoomCertImg && (
+        <div
+          onClick={() => setZoomCertImg(null)}
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-3xl w-full p-4 space-y-3 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+              <span className="text-sm font-bold text-slate-900">{zoomCertImg.title}</span>
+              <button
+                type="button"
+                onClick={() => setZoomCertImg(null)}
+                className="p-1 rounded-lg hover:bg-slate-100 text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <img
+              src={zoomCertImg.src}
+              alt={zoomCertImg.title}
+              className="w-full max-h-[75vh] object-contain rounded-xl bg-slate-50"
+            />
           </div>
         </div>
       )}
