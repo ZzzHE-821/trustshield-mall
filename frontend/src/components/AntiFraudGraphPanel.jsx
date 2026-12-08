@@ -11,6 +11,7 @@ export default function AntiFraudGraphPanel({
   sellers = [],
   onSimulateFraudRing,
   onClearFraudRing,
+  onUnbanGhostComment,
 }) {
   const ghostbannedItems = [
     ...products.flatMap((p) =>
@@ -168,12 +169,21 @@ export default function AntiFraudGraphPanel({
         ) : (
           <div className="space-y-2">
             {ghostbannedItems.map((g) => (
-              <div key={g.id} className="p-3 rounded-xl border border-rose-200 bg-rose-50/60 flex flex-wrap justify-between gap-2">
+              <div key={g.id} className="p-3 rounded-xl border border-rose-200 bg-rose-50/60 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="font-bold text-slate-900">[{g.target}] {g.author}：</span>
                   <span className="text-slate-700">{g.rawText}</span>
+                  <div className="text-[11px] text-rose-700 font-semibold mt-0.5">{g.rejectReason}</div>
                 </div>
-                <span className="text-rose-700 font-semibold">{g.rejectReason}</span>
+                {onUnbanGhostComment && (
+                  <button
+                    type="button"
+                    onClick={() => onUnbanGhostComment(g.id)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shrink-0"
+                  >
+                    🔓 管理員解除 Ghostban
+                  </button>
+                )}
               </div>
             ))}
           </div>

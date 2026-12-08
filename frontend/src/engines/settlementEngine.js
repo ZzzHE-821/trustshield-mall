@@ -17,9 +17,15 @@ export function evaluateSettlementBatch(
   const nowMs = Date.now() + Number(simulateAdvanceHours || 0) * 3600 * 1000;
   const sellersById = Object.fromEntries(sellers.map((s) => [s.id, s]));
 
+  const closedStatuses = ['closed_approved', 'closed_buyer_fault', 'closed_rejected', 'closed_withdrawn'];
   const openReturnOrderIds = new Set(
     returns
-      .filter((r) => !['closed_approved', 'closed_buyer_fault', 'closed_rejected'].includes(r.status))
+      .filter((r) => !closedStatuses.includes(r.status))
+      .map((r) => r.orderId)
+  );
+  const refundedOrderIds = new Set(
+    returns
+      .filter((r) => r.status === 'closed_approved' || r.status === 'closed_buyer_fault')
       .map((r) => r.orderId)
   );
 
@@ -36,6 +42,21 @@ export function evaluateSettlementBatch(
     const credit = sellerCreditMap[sid];
     const lightKey = credit?.light?.key || 'BLUE';
     const revoked = Boolean(seller.fastPayoutRevoked);
+
+    if (
+      order.payoutStatus === 'refunded_to_buyer' ||
+      order.shippingStatus === 'cancelled' ||
+      order.shippingStatus === 'returned_refunded' ||
+      refundedOrderIds.has(order.id)
+    ) {
+      return {
+        ...order,
+        payoutStatus: 'refunded_to_buyer',
+        settledAmount: 0,
+        heldEscrowAmount: 0,
+        settlementNote: order.settlementNote || '訂單已取消或退貨退款結案（款項退回買家）',
+      };
+    }
 
     const hasOpenReturn = openReturnOrderIds.has(order.id);
     const unbox = order.buyerUnboxingResult;

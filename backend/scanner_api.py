@@ -558,9 +558,14 @@ def api_settlement_run(req: SettlementRunRequest):
     now = datetime.now(timezone.utc) + timedelta(hours=int(req.simulate_advance_hours or 0))
     sellers_by_id = {s.get('id'): s for s in req.sellers}
     returns_by_order = {}
+    refunded_orders = set()
     for r in req.returns or []:
-        if r.get('status') not in ('closed_approved', 'closed_buyer_fault', 'closed_rejected'):
-            returns_by_order[r.get('orderId')] = True
+        st = r.get('status')
+        oid = r.get('orderId')
+        if st not in ('closed_approved', 'closed_buyer_fault', 'closed_rejected', 'closed_withdrawn'):
+            returns_by_order[oid] = True
+        elif st in ('closed_approved', 'closed_buyer_fault'):
+            refunded_orders.add(oid)
 
     fast_used_by_seller = {
         s.get('id'): float(s.get('fastPayoutUsedToday') or 0) for s in req.sellers
@@ -576,6 +581,20 @@ def api_settlement_run(req: SettlementRunRequest):
         credit = req.seller_credit_map.get(sid, {})
         light_key = (credit.get('light') or {}).get('key', 'BLUE')
         revoked = bool(seller.get('fastPayoutRevoked'))
+
+        if (
+            order.get('payoutStatus') == 'refunded_to_buyer'
+            or order.get('shippingStatus') in ('cancelled', 'returned_refunded')
+            or oid in refunded_orders
+        ):
+            updated_orders.append({
+                **order,
+                'payoutStatus': 'refunded_to_buyer',
+                'settledAmount': 0,
+                'heldEscrowAmount': 0,
+                'settlementNote': order.get('settlementNote') or '訂單已取消或退貨退款結案',
+            })
+            continue
 
         has_open_return = bool(returns_by_order.get(oid))
         unbox = order.get('buyerUnboxingResult') or {}

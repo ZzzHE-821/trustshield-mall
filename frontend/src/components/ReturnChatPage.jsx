@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Send, Paperclip, Lock, ShieldAlert, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Send, Paperclip, Lock, ShieldAlert, CheckCircle2, Scale, RotateCcw } from 'lucide-react';
 import { uploadMediaFile } from '../engines/apiClient.js';
 
 /**
@@ -13,6 +13,8 @@ export default function ReturnChatPage({
   viewerName,
   onSendBuyerSellerMsg,
   onEscalateOrSendPlatformMsg,
+  onBuyerEscalate,
+  onBuyerWithdraw,
   onSellerApproveReturn,
   onAdminArbitrate,
   onBack,
@@ -27,7 +29,10 @@ export default function ReturnChatPage({
   const isClosed =
     ticket.status === 'closed_approved' ||
     ticket.status === 'closed_buyer_fault' ||
-    ticket.status === 'closed_rejected';
+    ticket.status === 'closed_rejected' ||
+    ticket.status === 'closed_withdrawn';
+
+  const currentStep = isClosed ? 4 : ticket.status === 'escalated_to_admin' ? 3 : 2;
 
   const handleFilePick = async (e, setter) => {
     const file = e.target.files?.[0];
@@ -128,6 +133,32 @@ export default function ReturnChatPage({
           )}
         </div>
 
+        {/* Buyer controls: escalate to platform arbitration or withdraw return */}
+        {viewerRole === 'buyer' && !isClosed && (
+          <div className="flex flex-wrap gap-2">
+            {ticket.status === 'negotiating' && onBuyerEscalate && (
+              <button
+                type="button"
+                onClick={() => onBuyerEscalate(ticket.id)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold shadow-sm"
+              >
+                <Scale className="w-4 h-4" />
+                ⚖️ 申請平台介入仲裁
+              </button>
+            )}
+            {onBuyerWithdraw && (
+              <button
+                type="button"
+                onClick={() => onBuyerWithdraw(ticket.id)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                ↩️ 撤回退貨申請
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Seller quick approve button */}
         {viewerRole === 'seller' && !isClosed && (
           <button
@@ -166,6 +197,42 @@ export default function ReturnChatPage({
             </button>
           </div>
         )}
+      </div>
+
+      {/* 4-Step Return Progress Bar */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          {[
+            { step: 1, label: '1. 買家送出退貨申請' },
+            { step: 2, label: '2. 買賣雙方溝通協調' },
+            { step: 3, label: '3. 平台雙軌舉證仲裁' },
+            {
+              step: 4,
+              label:
+                ticket.status === 'closed_rejected'
+                  ? '4. 仲裁駁回並結案'
+                  : ticket.status === 'closed_withdrawn'
+                  ? '4. 買家撤回並結案'
+                  : '4. 完成退款與結案',
+            },
+          ].map((s) => {
+            const doneOrActive = currentStep >= s.step;
+            return (
+              <div
+                key={s.step}
+                className={`px-3 py-2 rounded-xl border font-bold text-center ${
+                  doneOrActive
+                    ? currentStep === s.step && !isClosed
+                      ? 'bg-sky-600 text-white border-sky-600'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-slate-50 text-slate-400 border-slate-200'
+                }`}
+              >
+                {s.label}
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* Dual Track Grid */}

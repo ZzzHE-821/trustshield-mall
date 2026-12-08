@@ -177,6 +177,14 @@ def main():
                     'shippingStatus': 'shipped',
                     'shippedAt': '2026-12-06T00:00:00Z',
                 },
+                {
+                    'id': 'O_REFUND',
+                    'sellerId': 'S1',
+                    'totalAmount': 3000,
+                    'shippingStatus': 'returned_refunded',
+                    'payoutStatus': 'refunded_to_buyer',
+                    'shippedAt': '2026-12-06T00:00:00Z',
+                },
             ],
             sellers=[
                 {'id': 'S1', 'dailyAvgRevenue90d': 10000, 'fastPayoutUsedToday': 0},
@@ -186,14 +194,16 @@ def main():
                 'S1': {'light': {'key': 'GOLD'}},
                 'S2': {'light': {'key': 'BLUE'}},
             },
-            returns=[],
+            returns=[{'orderId': 'O_REFUND', 'status': 'closed_approved'}],
             simulate_advance_hours=48,
         )
     )
     o1 = next(o for o in settle['orders'] if o['id'] == 'O1')
     o2 = next(o for o in settle['orders'] if o['id'] == 'O2')
+    o_ref = next(o for o in settle['orders'] if o['id'] == 'O_REFUND')
     assert o1['payoutStatus'] == 'fast_paid_90' and o1['settledAmount'] == 9000 and o1['heldEscrowAmount'] == 1000, o1
     assert o2['payoutStatus'] == 'held_escrow' and o2['settledAmount'] == 0, o2
+    assert o_ref['payoutStatus'] == 'refunded_to_buyer' and o_ref['settledAmount'] == 0 and o_ref['heldEscrowAmount'] == 0, o_ref
 
     print('Step 8: crawl logs & opinion analyzer', flush=True)
     cl = scanner_api.api_crawl_logs()

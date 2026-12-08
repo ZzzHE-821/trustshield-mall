@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
-import { ShieldCheck, UserPlus, LogIn, Sparkles, Upload } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ShieldCheck, UserPlus, LogIn, Sparkles, Upload, X, Megaphone } from 'lucide-react';
 import { uploadMediaFile } from '../engines/apiClient.js';
 
 export default function AuthScreen({ onLogin, onRegister }) {
+  const [showPromoModal, setShowPromoModal] = useState(true);
+  const promoImgSrc = `${import.meta.env.BASE_URL}sop-promo.jpg`;
   const [mode, setMode] = useState('login'); // 'login' | 'register'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -13,6 +15,15 @@ export default function AuthScreen({ onLogin, onRegister }) {
   const [idCardDoc, setIdCardDoc] = useState(null);
   const [livenessSelfie, setLivenessSelfie] = useState(null);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!showPromoModal) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setShowPromoModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showPromoModal]);
 
   const handleAutofill = (demoEmail, demoPwd) => {
     setMode('login');
@@ -275,8 +286,62 @@ export default function AuthScreen({ onLogin, onRegister }) {
               🛡️ 管理員
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowPromoModal(true)}
+            className="mt-3 w-full py-2 px-3 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
+          >
+            <Megaphone className="w-3.5 h-3.5 text-amber-600" />
+            📢 查看「電商信任與防禦閉環 SOP」導覽公告
+          </button>
         </div>
       </div>
+
+      {showPromoModal && (
+        <div
+          onClick={() => setShowPromoModal(false)}
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-4xl w-full overflow-hidden shadow-2xl border border-slate-200"
+          >
+            <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-bold">
+                <Megaphone className="w-4 h-4 text-amber-400" />
+                <span>🛡️ 平台制度導覽・電商信任與防禦閉環 SOP</span>
+              </div>
+              <button
+                type="button"
+                aria-label="關閉廣告"
+                onClick={() => setShowPromoModal(false)}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-slate-900 flex items-center justify-center">
+              <img
+                src={promoImgSrc}
+                alt="電商信任與防禦閉環 SOP"
+                className="w-full max-h-[75vh] object-contain"
+              />
+            </div>
+            <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-600">
+                點擊右上角 ✕、視窗外部或按下 <kbd className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 font-mono">ESC</kbd> 即可關閉廣告視窗
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowPromoModal(false)}
+                className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-sm transition"
+              >
+                關閉廣告並前往登入
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

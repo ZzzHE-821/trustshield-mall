@@ -164,20 +164,27 @@ export function computeSellerCreditState(seller, creditLogs, sellerProducts, opi
     let effectiveDelta = Number(log.delta || 0);
     let isExempted = Boolean(log.isExempted);
 
-    if (log.ruleCode === 'PREDATORY_CLAUSE' && effectiveDelta < 0) {
-      const logTime = new Date(log.timestamp).getTime();
-      const canExempt =
-        !predatoryExemptionUsedAt ||
-        logTime - new Date(predatoryExemptionUsedAt).getTime() > ninetyDaysMs;
-      if (canExempt && !log.forceDeduct) {
-        isExempted = true;
-        effectiveDelta = 0;
-        predatoryExemptionUsedAt = log.timestamp;
+    if (log.revokedByAdmin) {
+      isExempted = true;
+      effectiveDelta = 0;
+    } else {
+      if (log.ruleCode === 'PREDATORY_CLAUSE' && effectiveDelta < 0) {
+        const logTime = new Date(log.timestamp).getTime();
+        const canExempt =
+          !predatoryExemptionUsedAt ||
+          logTime - new Date(predatoryExemptionUsedAt).getTime() > ninetyDaysMs;
+        if (canExempt && !log.forceDeduct) {
+          isExempted = true;
+          effectiveDelta = 0;
+          predatoryExemptionUsedAt = log.timestamp;
+        }
       }
-    }
 
-    if (log.ruleCode === 'COUNTERFEIT_EMPTY_BOX') {
-      hasFatalCounterfeit = true;
+      if (log.ruleCode === 'COUNTERFEIT_EMPTY_BOX') {
+        hasFatalCounterfeit = true;
+      } else if (log.ruleCode === 'ADMIN_UNBAN_RESTORE') {
+        hasFatalCounterfeit = false;
+      }
     }
 
     if (effectiveDelta > 0) bonusSum += effectiveDelta;
@@ -185,6 +192,7 @@ export function computeSellerCreditState(seller, creditLogs, sellerProducts, opi
 
     auditEntries.push({
       ...log,
+      title: log.revokedByAdmin ? `${log.title}（已由管理員解封撤銷）` : log.title,
       effectiveDelta,
       isExempted,
     });
@@ -322,7 +330,7 @@ export function computeSellerCreditState(seller, creditLogs, sellerProducts, opi
  * Compute buyer's 30-day return rate (buyer-fault returns only) to enforce
  * the >60% free-return-shipping revocation matrix.
  */
-export function computeBuyerReturnStatus(buyerId, orders, returns) {
+export function computeBuyerReturnStatus(buyerId, orders, returns, buyerUser = null) {
   const now = Date.now();
   const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
   const recentOrders = (orders || []).filter(
@@ -334,7 +342,7 @@ export function computeBuyerReturnStatus(buyerId, orders, returns) {
     (r) =>
       r.buyerId === buyerId &&
       r.faultParty === 'buyer' &&
-      r.status !== 'rejected' &&
+      !['rejected', 'closed_rejected', 'closed_withdrawn'].includes(r.status) &&
       now - new Date(r.createdAt).getTime() <= thirtyDaysMs
   );
 
@@ -342,12 +350,16 @@ export function computeBuyerReturnStatus(buyerId, orders, returns) {
   const returnCount = buyerFaultReturns.length;
   const returnRatePct =
     totalOrders > 0 ? Math.round((returnCount / totalOrders) * 100) : 0;
-  const freeReturnRevoked = totalOrders >= 2 && returnRatePct > 60;
+  const rawRevoked = totalOrders >= 2 && returnRatePct > 60;
+  const adminRestored = Boolean(buyerUser?.freeReturnOverrideAllowed);
+  const freeReturnRevoked = adminRestored ? false : rawRevoked;
 
   return {
     totalOrders,
     returnCount,
     returnRatePct,
     freeReturnRevoked,
+    rawRevoked,
+    adminRestored,
   };
 }

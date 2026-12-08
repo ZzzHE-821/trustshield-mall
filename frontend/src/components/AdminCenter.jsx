@@ -1,12 +1,29 @@
 import React, { useEffect, useState } from 'react';
-import { Scale, FileCheck, Landmark, BookOpen, ShieldAlert, Cpu, Clock, RotateCcw, Globe, Search, Network } from 'lucide-react';
+import {
+  Scale,
+  FileCheck,
+  Landmark,
+  BookOpen,
+  ShieldAlert,
+  Cpu,
+  Clock,
+  RotateCcw,
+  Globe,
+  Search,
+  Network,
+  Unlock,
+  Lock,
+  UserCheck,
+} from 'lucide-react';
 import { INTEGRATION_FLAGS, ENV, setCustomPythonApiUrl } from '../config/env.js';
 import { fetchBackendCrawlLogs, fetchBackendScanHistory } from '../engines/apiClient.js';
+import { computeBuyerReturnStatus } from '../engines/creditEngine.js';
 import { runInternalStoreNlpAudit } from '../engines/nlpComplianceEngine.js';
 import { evaluateYellowAppealEvidence } from '../engines/yellowAppealEngine.js';
 import AntiFraudGraphPanel from './AntiFraudGraphPanel.jsx';
 
 export default function AdminCenter({
+  users = [],
   sellers,
   products,
   sellerCreditMap,
@@ -21,6 +38,10 @@ export default function AdminCenter({
   onConfirmBankTransfer,
   onUpdateLegalStandards,
   onTriggerCounterfeitRed,
+  onUnbanSeller,
+  onToggleBanBuyer,
+  onRestoreBuyerFreeReturn,
+  onUnbanGhostComment,
   onAdjudicateYellowAppeal,
   onRunSettlement,
   onResetToCleanState,
@@ -79,11 +100,22 @@ export default function AdminCenter({
   };
 
   const pendingReturns = returns.filter(
-    (r) => !['closed_approved', 'closed_buyer_fault', 'closed_rejected'].includes(r.status)
+    (r) => !['closed_approved', 'closed_buyer_fault', 'closed_rejected', 'closed_withdrawn'].includes(r.status)
   );
   const closedReturns = returns.filter((r) =>
-    ['closed_approved', 'closed_buyer_fault', 'closed_rejected'].includes(r.status)
+    ['closed_approved', 'closed_buyer_fault', 'closed_rejected', 'closed_withdrawn'].includes(r.status)
   );
+
+  const buyerUsers = (users || []).filter((u) => u.role === 'buyer');
+  const restrictedSellers = (sellers || []).filter((s) => {
+    const c = sellerCreditMap[s.id];
+    return c?.light?.key === 'RED' || s.yellowAppealActive || s.fastPayoutRevoked;
+  });
+  const restrictedBuyersCount = buyerUsers.filter((b) => {
+    const st = computeBuyerReturnStatus(b.id, orders, returns, b);
+    return Boolean(b.banned) || st.freeReturnRevoked;
+  }).length;
+  const totalRestrictedCount = restrictedSellers.length + restrictedBuyersCount;
 
   const pendingBankOrders = orders.filter(
     (o) => o.paymentMethod === 'BANK_TRANSFER' && o.paymentStatus === '待管理員對帳'
@@ -170,6 +202,15 @@ export default function AdminCenter({
           }`}
         >
           <Network className="w-4 h-4" /> 裝置指紋與圖論防刷
+        </button>
+        <button
+          type="button"
+          onClick={() => setAdminTab('unban')}
+          className={`px-3.5 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 ${
+            adminTab === 'unban' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Unlock className="w-4 h-4 text-emerald-500" /> 帳號封鎖與解封管理 ({totalRestrictedCount})
         </button>
         <button
           type="button"
@@ -496,7 +537,188 @@ export default function AdminCenter({
           sellers={sellers}
           onSimulateFraudRing={onSimulateFraudRing}
           onClearFraudRing={onClearFraudRing}
+          onUnbanGhostComment={onUnbanGhostComment}
         />
+      )}
+
+      {adminTab === 'unban' && (
+        <div className="space-y-5 text-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <Unlock className="w-4 h-4 text-emerald-600" /> 賣家停權／紅燈封鎖與解封權限管理
+                </h3>
+                <p className="text-slate-500 mt-0.5">
+                  管理員擁有最高解封權限：可撤銷紅燈停權紀錄（空包彈／重大違規裁決）、解除黃燈警示與極速撥款撤銷限制，並恢復凍結訂單與前台商品顯示。
+                </p>
+              </div>
+              <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-700 font-bold">
+                受限賣家數：{restrictedSellers.length}
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              {sellers.map((s) => {
+                const c = sellerCreditMap[s.id];
+                if (!c) return null;
+                const isRestricted = c.light.key === 'RED' || s.yellowAppealActive || s.fastPayoutRevoked;
+                return (
+                  <div
+                    key={s.id}
+                    className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                      c.light.key === 'RED'
+                        ? 'border-rose-300 bg-rose-50/60'
+                        : isRestricted
+                        ? 'border-amber-300 bg-amber-50/40'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`px-2.5 py-0.5 rounded-full font-bold border ${c.light.badgeClass}`}>
+                          {c.light.icon} {c.light.label} ({c.score}分)
+                        </span>
+                        <strong className="text-slate-900 text-sm">{s.name}</strong>
+                        {s.fastPayoutRevoked && (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-semibold">
+                            ⚠️ 極速撥款已撤銷
+                          </span>
+                        )}
+                        {s.yellowAppealActive && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">
+                            🕒 黃燈 72h 觀察／申訴中
+                          </span>
+                        )}
+                        {s.adminUnbannedAt && !isRestricted && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">
+                            ✅ 曾由管理員解封恢復
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-slate-500">
+                        帳號 ID：<span className="font-mono">{s.id}</span> ・ 累計無爭議訂單：{s.totalCleanOrders || 0} 筆
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isRestricted && onUnbanSeller && (
+                        <button
+                          type="button"
+                          onClick={() => onUnbanSeller(s.id)}
+                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1.5 shadow-sm"
+                        >
+                          <Unlock className="w-3.5 h-3.5" /> 解除封鎖／恢復營業
+                        </button>
+                      )}
+                      {c.light.key !== 'RED' && (
+                        <button
+                          type="button"
+                          onClick={() => onTriggerCounterfeitRed(s.id)}
+                          className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold inline-flex items-center gap-1"
+                        >
+                          <ShieldAlert className="w-3.5 h-3.5" /> 封鎖賣家（紅燈 -20分）
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <UserCheck className="w-4 h-4 text-sky-600" /> 買家帳號封鎖／解封與免運退貨資格恢復
+                </h3>
+                <p className="text-slate-500 mt-0.5">
+                  可對異常買家執行帳號停權或解除封鎖，並恢復因退貨率超標被剝奪之免運退貨資格。
+                </p>
+              </div>
+              <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-700 font-bold">
+                買家總數：{buyerUsers.length}（受限 {restrictedBuyersCount}）
+              </span>
+            </div>
+
+            {buyerUsers.length === 0 ? (
+              <div className="text-slate-400 text-center py-6">目前無註冊買家帳號</div>
+            ) : (
+              <div className="space-y-2.5">
+                {buyerUsers.map((b) => {
+                  const retStatus = computeBuyerReturnStatus(b.id, orders, returns, b);
+                  return (
+                    <div
+                      key={b.id}
+                      className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                        b.banned ? 'border-rose-300 bg-rose-50/60' : 'border-slate-200 bg-white'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <strong className="text-slate-900 text-sm">{b.name}</strong>
+                          <span className="text-slate-500 font-mono">({b.email})</span>
+                          {b.banned ? (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white font-bold">
+                              🔒 帳號已停權封鎖
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
+                              ✅ 帳號正常
+                            </span>
+                          )}
+                          {retStatus.freeReturnRevoked ? (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">
+                              🚫 已剝奪免運退貨（歸責買方 {retStatus.returnRatePct}%）
+                            </span>
+                          ) : retStatus.adminRestored ? (
+                            <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-semibold">
+                              🔓 管理員已恢復免運資格
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="text-slate-500">
+                          近 30 天訂單：{retStatus.totalOrders} 筆 ｜ 歸責買方退貨：{retStatus.returnCount} 筆（{retStatus.returnRatePct}%）
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {retStatus.freeReturnRevoked && onRestoreBuyerFreeReturn && (
+                          <button
+                            type="button"
+                            onClick={() => onRestoreBuyerFreeReturn(b.id)}
+                            className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold inline-flex items-center gap-1"
+                          >
+                            <Unlock className="w-3.5 h-3.5" /> 恢復免運退貨資格
+                          </button>
+                        )}
+                        {onToggleBanBuyer &&
+                          (b.banned ? (
+                            <button
+                              type="button"
+                              onClick={() => onToggleBanBuyer(b.id, false)}
+                              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1.5 shadow-sm"
+                            >
+                              <Unlock className="w-3.5 h-3.5" /> 解封買家帳號
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onToggleBanBuyer(b.id, true)}
+                              className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold inline-flex items-center gap-1"
+                            >
+                              <Lock className="w-3.5 h-3.5" /> 停權封鎖買家
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {adminTab === 'crawler' && (
@@ -857,81 +1079,7 @@ export default function AdminCenter({
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900">
-                📸 Product Face ID 掃描評分回傳紀錄（後端即時接收並計入賣家 10% 信用加分）
-              </h3>
-              <button
-                type="button"
-                onClick={() => fetchBackendScanHistory().then(setScanLogs)}
-                className="px-3 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 font-semibold text-slate-700"
-              >
-                重新讀取掃描紀錄
-              </button>
-            </div>
-            {scanLogs.length > 0 && (
-              <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                <table className="w-full text-left text-[11px]">
-                  <thead className="bg-slate-100 text-slate-700">
-                    <tr>
-                      <th className="px-3 py-2">時間 / 報告 ID</th>
-                      <th className="px-3 py-2">模式 / 商品</th>
-                      <th className="px-3 py-2 text-center">掃描總分</th>
-                      <th className="px-3 py-2 text-center">後台 10% 加分</th>
-                      <th className="px-3 py-2">後端驗證摘要</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {scanLogs.slice(0, 12).map((log, i) => (
-                      <tr key={log.transaction_id || i}>
-                        <td className="px-3 py-2 font-mono text-slate-600">
-                          <div>{(log.saved_at || '').slice(0, 19).replace('T', ' ')}</div>
-                          <div className="text-[10px] text-slate-400">{log.transaction_id}</div>
-                        </td>
-                        <td className="px-3 py-2">
-                          <span className="font-bold text-slate-900">[{log.operation_mode}]</span> {log.model}
-                        </td>
-                        <td className="px-3 py-2 text-center font-mono font-bold text-sky-700">
-                          {log.scan_score ?? '--'} 分
-                        </td>
-                        <td className="px-3 py-2 text-center font-mono font-bold text-emerald-700">
-                          +{log.dynamic_ten_percent_delta ?? 0} 分
-                        </td>
-                        <td className="px-3 py-2 text-slate-600">{log.summary}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {(products || []).map((p) => {
-                const sc = p.scanScore;
-                const creditEntry = sellerCreditMap[p.sellerId]?.auditEntries?.find(
-                  (a) => a.ruleCode === 'PRODUCT_SCAN_10PCT'
-                );
-                return (
-                  <div key={p.id} className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-bold text-slate-800 truncate">{p.name}</div>
-                      <div className="text-[10px] text-slate-500 font-mono truncate">{p.scanTxId || '未掃描'}</div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className={`font-mono font-bold ${p.scanPassed ? 'text-emerald-700' : 'text-rose-600'}`}>
-                        {sc ?? '--'} 分
-                      </div>
-                      <div className="text-[10px] text-slate-500">
-                        {creditEntry ? `10% 欄 +${creditEntry.effectiveDelta} 分` : '未計入'}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900">🚨 全站賣家五燈獎監控與重大違規裁決</h3>
+              <h3 className="text-sm font-bold text-slate-900">🚨 全站賣家五燈獎監控與重大違規裁決 / 解封</h3>
               <button
                 type="button"
                 onClick={onResetToCleanState}
@@ -943,6 +1091,7 @@ export default function AdminCenter({
             {sellers.map((s) => {
               const c = sellerCreditMap[s.id];
               if (!c) return null;
+              const isRestricted = c.light.key === 'RED' || s.yellowAppealActive || s.fastPayoutRevoked;
               return (
                 <div key={s.id} className="p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -951,15 +1100,26 @@ export default function AdminCenter({
                     </span>
                     <strong className="text-slate-900">{s.name}</strong>
                   </div>
-                  {c.light.key !== 'RED' && (
-                    <button
-                      type="button"
-                      onClick={() => onTriggerCounterfeitRed(s.id)}
-                      className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold inline-flex items-center gap-1"
-                    >
-                      <ShieldAlert className="w-3.5 h-3.5" /> 裁決空包彈/假貨 (-20分並鎖定紅燈)
-                    </button>
-                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {isRestricted && onUnbanSeller && (
+                      <button
+                        type="button"
+                        onClick={() => onUnbanSeller(s.id)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1"
+                      >
+                        <Unlock className="w-3.5 h-3.5" /> 解封賣家（解除紅燈／限制）
+                      </button>
+                    )}
+                    {c.light.key !== 'RED' && (
+                      <button
+                        type="button"
+                        onClick={() => onTriggerCounterfeitRed(s.id)}
+                        className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold inline-flex items-center gap-1"
+                      >
+                        <ShieldAlert className="w-3.5 h-3.5" /> 裁決空包彈/假貨 (-20分並鎖定紅燈)
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}

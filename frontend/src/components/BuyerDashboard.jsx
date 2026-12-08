@@ -19,6 +19,7 @@ export default function BuyerDashboard({
   onOpenLightModal,
   onOpenSellerReviews,
   onConfirmReceipt,
+  onCancelOrder,
   onSubmitTransferProof,
   onSaveBuyerUnboxing,
   onCreateReturnTicket,
@@ -34,6 +35,7 @@ export default function BuyerDashboard({
   const [returnReason, setReturnReason] = useState('商品瑕疵／故障（歸責賣家）');
   const [returnNote, setReturnNote] = useState('');
   const [returnMedia, setReturnMedia] = useState(null);
+  const [returnFormError, setReturnFormError] = useState('');
 
   const [transferOrderId, setTransferOrderId] = useState(null);
   const [last5Digits, setLast5Digits] = useState('');
@@ -68,12 +70,9 @@ export default function BuyerDashboard({
 
   const myOrders = orders.filter((o) => o.buyerId === currentUser.id);
   const myReturns = returns.filter((r) => r.buyerId === currentUser.id);
-  const activeReturns = myReturns.filter(
-    (r) => !['closed_approved', 'closed_buyer_fault', 'closed_rejected'].includes(r.status)
-  );
-  const closedReturns = myReturns.filter((r) =>
-    ['closed_approved', 'closed_buyer_fault', 'closed_rejected'].includes(r.status)
-  );
+  const closedReturnStatuses = ['closed_approved', 'closed_buyer_fault', 'closed_rejected', 'closed_withdrawn'];
+  const activeReturns = myReturns.filter((r) => !closedReturnStatuses.includes(r.status));
+  const closedReturns = myReturns.filter((r) => closedReturnStatuses.includes(r.status));
 
   const getQty = (pid) => qtyByProduct[pid] || 1;
   const setQty = (pid, val) => setQtyByProduct((prev) => ({ ...prev, [pid]: Math.max(1, val) }));
@@ -81,18 +80,30 @@ export default function BuyerDashboard({
   const openReturnModal = (order) => {
     setReturnModalOrder(order);
     setReturnItemId(order.items[0]?.productId || '');
-    setReturnReason('商品瑕疵／故障（歸責賣家）');
+    setReturnReason(
+      order.shippingStatus === 'pending_shipment'
+        ? '個人因素不喜歡／買錯規格（歸責買家）'
+        : '商品瑕疵／故障（歸責賣家）'
+    );
     setReturnNote('');
-    setReturnMedia(null);
+    setReturnFormError('');
+    const unboxThumb = Object.values(order.buyerUnboxingResult?.faceThumbnails || {})[0];
+    setReturnMedia(
+      unboxThumb ? { url: unboxThumb, mediaType: 'image', name: 'unboxing_scan_proof.jpg' } : null
+    );
   };
 
   const handleReturnSubmit = (e) => {
     e.preventDefault();
+    setReturnFormError('');
     if (!returnModalOrder || !returnItemId) return;
     const item = returnModalOrder.items.find((i) => i.productId === returnItemId) || returnModalOrder.items[0];
     const isBuyerFault = returnReason.includes('歸責買家');
-    if (!isBuyerFault && (!returnMedia || !returnMedia.url)) {
-      alert('依第四階段舉證責任規範：爭議或歸責賣家之退貨申請，買家必須上傳「未拆封照片」或「完整開箱影片」作為基準比對佐證！');
+    const isPreShipment = returnModalOrder.shippingStatus === 'pending_shipment';
+    if (!isBuyerFault && !isPreShipment && (!returnMedia || !returnMedia.url)) {
+      setReturnFormError(
+        '依第四階段舉證責任規範：已出貨商品若為歸責賣家之退貨，請上傳「未拆封照片」或「完整開箱影片」（或於說明中先選擇個人因素／先完成開箱掃描）。'
+      );
       return;
     }
     onCreateReturnTicket({
@@ -415,15 +426,30 @@ export default function BuyerDashboard({
                       <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
                         {order.paymentStatus}
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 font-bold">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full font-bold ${
+                          order.shippingStatus === 'cancelled' || order.shippingStatus === 'returned_refunded'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-sky-100 text-sky-800'
+                        }`}
+                      >
                         {order.shippingStatus === 'pending_shipment'
                           ? '待賣家出貨'
                           : order.shippingStatus === 'shipped'
                           ? `已出貨 (${order.carrier} ${order.trackingNumber})`
                           : order.shippingStatus === 'delivered'
                           ? `📬 物流已送達 (${order.carrier})`
+                          : order.shippingStatus === 'cancelled'
+                          ? '❌ 出貨前已取消・全額退款'
+                          : order.shippingStatus === 'returned_refunded'
+                          ? '💸 已核准退貨・完成退款'
                           : '✅ 已完成收貨'}
                       </span>
+                      {order.payoutStatus === 'refunded_to_buyer' && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
+                          💰 已退款 NT$ {Number(order.refundedAmount ?? order.totalAmount ?? 0).toLocaleString()}
+                        </span>
+                      )}
                       {order.buyerUnboxingResult && (
                         <span
                           className={`px-2.5 py-0.5 rounded-full font-bold ${
@@ -456,56 +482,87 @@ export default function BuyerDashboard({
                   ))}
 
                   <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                    {order.paymentMethod === 'BANK_TRANSFER' && order.paymentStatus === '待買家回填轉帳證明' && (
-                      <button
-                        type="button"
-                        onClick={() => setTransferOrderId(order.id)}
-                        className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold inline-flex items-center gap-1"
-                      >
-                        <Upload className="w-3.5 h-3.5" /> 回填轉帳後五碼與截圖
-                      </button>
-                    )}
-
-                    {(order.shippingStatus === 'shipped' || order.shippingStatus === 'delivered') && (
+                    {order.shippingStatus === 'cancelled' || order.shippingStatus === 'returned_refunded' ? (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => setUnboxingOrder(order)}
-                          className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1"
-                        >
-                          <Camera className="w-3.5 h-3.5 text-sky-400" /> Product Face ID 開箱驗貨
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onConfirmReceipt(order.id)}
-                          className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-                        >
-                          ✅ 確認收貨（無爭議結案）
-                        </button>
+                        <span className="text-xs font-semibold text-slate-500">
+                          {order.settlementNote || '此訂單已完成取消／退貨退款結案'}
+                        </span>
+                        {(() => {
+                          const closedRet = closedReturns.find((r) => r.orderId === order.id);
+                          return closedRet ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenReturnChat(closedRet.id)}
+                              className="px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1"
+                            >
+                              📁 檢視退貨結案紀錄 →
+                            </button>
+                          ) : null;
+                        })()}
+                      </>
+                    ) : (
+                      <>
+                        {order.paymentMethod === 'BANK_TRANSFER' && order.paymentStatus === '待買家回填轉帳證明' && (
+                          <button
+                            type="button"
+                            onClick={() => setTransferOrderId(order.id)}
+                            className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold inline-flex items-center gap-1"
+                          >
+                            <Upload className="w-3.5 h-3.5" /> 回填轉帳後五碼與截圖
+                          </button>
+                        )}
+
+                        {order.shippingStatus === 'pending_shipment' && onCancelOrder && (
+                          <button
+                            type="button"
+                            onClick={() => onCancelOrder(order.id)}
+                            className="px-3.5 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 text-slate-700 text-xs font-bold inline-flex items-center gap-1"
+                          >
+                            <X className="w-3.5 h-3.5" /> 出貨前取消訂單（全額退款）
+                          </button>
+                        )}
+
+                        {(order.shippingStatus === 'shipped' || order.shippingStatus === 'delivered') && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setUnboxingOrder(order)}
+                              className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1"
+                            >
+                              <Camera className="w-3.5 h-3.5 text-sky-400" /> Product Face ID 開箱驗貨
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onConfirmReceipt(order.id)}
+                              className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                            >
+                              ✅ 確認收貨（無爭議結案）
+                            </button>
+                          </>
+                        )}
+
+                        {(() => {
+                          const existingOpenReturn = activeReturns.find((r) => r.orderId === order.id);
+                          return existingOpenReturn ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenReturnChat(existingOpenReturn.id)}
+                              className="px-3.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold inline-flex items-center gap-1"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" /> 查看進行中退貨單 ({existingOpenReturn.id}) →
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openReturnModal(order)}
+                              className="px-3.5 py-1.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-700 hover:bg-rose-100 text-xs font-bold inline-flex items-center gap-1"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" /> 申請退貨／退款
+                            </button>
+                          );
+                        })()}
                       </>
                     )}
-
-                    {order.shippingStatus !== 'pending_shipment' &&
-                      (() => {
-                        const existingOpenReturn = activeReturns.find((r) => r.orderId === order.id);
-                        return existingOpenReturn ? (
-                          <button
-                            type="button"
-                            onClick={() => onOpenReturnChat(existingOpenReturn.id)}
-                            className="px-3.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold inline-flex items-center gap-1"
-                          >
-                            <MessageSquare className="w-3.5 h-3.5" /> 查看進行中退貨單 ({existingOpenReturn.id}) →
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => openReturnModal(order)}
-                            className="px-3.5 py-1.5 rounded-xl border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold inline-flex items-center gap-1"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" /> 申請單品退貨
-                          </button>
-                        );
-                      })()}
                   </div>
                 </div>
               ))
@@ -597,7 +654,7 @@ export default function BuyerDashboard({
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 補充說明與舉證檔案
-                {!returnReason.includes('歸責買家') && (
+                {!returnReason.includes('歸責買家') && returnModalOrder.shippingStatus !== 'pending_shipment' && (
                   <span className="ml-1.5 text-rose-600 font-bold">
                     （*必傳：未拆封照片或完整開箱影片，系統將比對基準防偽檔）
                   </span>
@@ -616,15 +673,26 @@ export default function BuyerDashboard({
                 onChange={async (e) => {
                   const up = await uploadMediaFile(e.target.files?.[0]);
                   setReturnMedia(up);
+                  setReturnFormError('');
                 }}
                 className="mt-2 text-xs"
               />
               {returnMedia && (
                 <div className="mt-1 text-xs text-emerald-700 font-semibold">
-                  ✅ 已上傳佐證：{returnMedia.name}
+                  ✅ 已附加佐證：{returnMedia.name}
                 </div>
               )}
             </div>
+            <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+              {buyerReturnStatus.freeReturnRevoked && returnReason.includes('歸責買家')
+                ? '⚠️ 您近 30 天歸責買方退貨率超過 60%，本次個人因素退貨運費需由買家自行負擔。'
+                : '✅ 依法享有鑑賞期免運費退貨保障；送出後將即時圈存貨款並進入雙軌溝通室。'}
+            </div>
+            {returnFormError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-semibold">
+                {returnFormError}
+              </div>
+            )}
             <button type="submit" className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm">
               建立退貨工單並進入溝通室
             </button>

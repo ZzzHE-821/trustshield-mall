@@ -346,8 +346,10 @@ export default function App() {
   }, [state.sellers, state.creditLogs, state.products]);
 
   const buyerReturnStatus = useMemo(() => {
-    if (!currentUser) return { totalOrders: 0, returnCount: 0, returnRatePct: 0, freeReturnRevoked: false };
-    return computeBuyerReturnStatus(currentUser.id, state.orders, state.returns);
+    if (!currentUser) {
+      return { totalOrders: 0, returnCount: 0, returnRatePct: 0, freeReturnRevoked: false };
+    }
+    return computeBuyerReturnStatus(currentUser.id, state.orders, state.returns, currentUser);
   }, [currentUser, state.orders, state.returns]);
 
   const antiFraudGraph = useMemo(
@@ -386,6 +388,9 @@ export default function App() {
       (u) => u.email.toLowerCase() === email.toLowerCase() && u.password === password
     );
     if (!found) return { ok: false, error: '信箱或密碼錯誤' };
+    if (found.banned) {
+      return { ok: false, error: '🚫 此帳號目前已被管理員停權封鎖，請聯繫平台管理員解封後再登入。' };
+    }
     cloudSignInOrRegister('login', email, password);
     setCurrentUserId(found.id);
     localStorage.setItem('trustshield_uid', found.id);
@@ -1119,8 +1124,40 @@ export default function App() {
     showToast('🚨 開箱驗貨未通過！已自動凍結撥款並開啟退貨爭議溝通室');
   };
 
+  const restoreOrderEscrowFields = (order, note) => {
+    if (!order || order.shippingStatus === 'cancelled' || order.shippingStatus === 'returned_refunded') {
+      return order;
+    }
+    if (order.shippingStatus === 'pending_shipment') {
+      return {
+        ...order,
+        payoutStatus: 'pending_delivery',
+        settledAmount: 0,
+        heldEscrowAmount: order.totalAmount,
+        settlementNote: note || '待賣家出貨',
+      };
+    }
+    if (order.shippingStatus === 'completed') {
+      return {
+        ...order,
+        payoutStatus: 'settled_full',
+        settledAmount: order.totalAmount,
+        heldEscrowAmount: 0,
+        settlementNote: note || '買家確認收貨・全額結算入帳',
+      };
+    }
+    return {
+      ...order,
+      payoutStatus: 'held_escrow',
+      settledAmount: 0,
+      heldEscrowAmount: order.totalAmount,
+      settlementNote: note || '恢復正常 T+15 託管結算流程',
+    };
+  };
+
   // Returns & Dual-track Communication
   const handleCreateReturnTicket = ({ orderId, productId, productName, sellerId, sellerName, reason, faultParty, note, media }) => {
+    const targetOrder = state.orders.find((o) => o.id === orderId);
     const tid = `RET-${Date.now().toString().slice(-6)}`;
     const newTicket = {
       id: tid,
@@ -1133,6 +1170,7 @@ export default function App() {
       sellerName,
       reason,
       faultParty,
+      requestedBeforeShipment: targetOrder?.shippingStatus === 'pending_shipment',
       status: 'negotiating',
       resolutionNote: '',
       buyerSellerMessages: [
@@ -1151,6 +1189,17 @@ export default function App() {
 
     setState((prev) => ({
       ...prev,
+      orders: prev.orders.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              payoutStatus: 'frozen_dispute',
+              settledAmount: 0,
+              heldEscrowAmount: o.totalAmount,
+              settlementNote: '買家申請退貨中・款項已圈存凍結',
+            }
+          : o
+      ),
       returns: [newTicket, ...prev.returns],
       notifications: [
         pushNotification({
@@ -1163,6 +1212,114 @@ export default function App() {
       ],
     }));
     setActiveReturnChatId(tid);
+    showToast(`💬 已建立退貨單 ${tid} 並凍結貨款託管，已為您開啟退貨溝通室`);
+  };
+
+  const handleCancelOrderBeforeShipment = (orderId) => {
+    const order = state.orders.find((o) => o.id === orderId);
+    if (!order || order.shippingStatus !== 'pending_shipment') return;
+
+    setState((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              shippingStatus: 'cancelled',
+              paymentStatus: '買家已取消・全額退款',
+              payoutStatus: 'refunded_to_buyer',
+              settledAmount: 0,
+              heldEscrowAmount: 0,
+              refundedAmount: o.totalAmount,
+              settlementNote: '出貨前取消訂單・款項已全額退回買家',
+            }
+          : o
+      ),
+      notifications: [
+        pushNotification({
+          targetRole: 'seller',
+          targetSellerId: order.sellerId,
+          title: `買家出貨前取消訂單：${order.id}`,
+          message: `買家已於出貨前取消訂單 ${order.id}，系統已自動全額退款給買家（不計入賣家退貨率）。`,
+        }),
+        ...prev.notifications,
+      ],
+    }));
+    showToast('✅ 訂單已於出貨前取消，款項已全額退回買家！');
+  };
+
+  const handleBuyerEscalateReturn = (ticketId) => {
+    const ticket = state.returns.find((r) => r.id === ticketId);
+    if (!ticket) return;
+    setState((prev) => ({
+      ...prev,
+      returns: prev.returns.map((r) =>
+        r.id === ticketId
+          ? {
+              ...r,
+              status: 'escalated_to_admin',
+              buyerSellerMessages: [
+                ...(r.buyerSellerMessages || []),
+                {
+                  id: `msg-esc-${Date.now()}`,
+                  senderRole: 'buyer',
+                  senderName: currentUser.name,
+                  text: '⚖️ 買家已申請平台管理員介入仲裁此退貨案件，請管理員依雙方上傳舉證裁決。',
+                  media: null,
+                  timestamp: new Date().toISOString(),
+                },
+              ],
+            }
+          : r
+      ),
+      notifications: [
+        pushNotification({
+          targetRole: 'admin',
+          title: `買家申請平台仲裁：${ticketId}`,
+          message: `${currentUser.name} 針對訂單 ${ticket.orderId} 申請平台管理員介入裁決。`,
+        }),
+        pushNotification({
+          targetRole: 'seller',
+          targetSellerId: ticket.sellerId,
+          title: `退貨單已升級平台仲裁：${ticketId}`,
+          message: `買家已申請平台介入「${ticket.productName}」退貨爭議，請至溝通室補充封箱舉證。`,
+        }),
+        ...prev.notifications,
+      ],
+    }));
+    showToast('⚖️ 已申請平台管理員介入仲裁，請等待裁決結果');
+  };
+
+  const handleWithdrawReturnTicket = (ticketId) => {
+    const ticket = state.returns.find((r) => r.id === ticketId);
+    if (!ticket) return;
+    setState((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) =>
+        o.id === ticket.orderId
+          ? restoreOrderEscrowFields(o, '買家主動撤回退貨申請・恢復正常託管結算')
+          : o
+      ),
+      returns: prev.returns.map((r) =>
+        r.id === ticketId
+          ? {
+              ...r,
+              status: 'closed_withdrawn',
+              resolutionNote: '買家已主動撤回退貨申請並關閉溝通室',
+            }
+          : r
+      ),
+      notifications: [
+        pushNotification({
+          targetRole: 'seller',
+          targetSellerId: ticket.sellerId,
+          title: `買家已撤回退貨申請：${ticketId}`,
+          message: `訂單 ${ticket.orderId} 之退貨單已由買家主動撤回，恢復正常履約與結算。`,
+        }),
+        ...prev.notifications,
+      ],
+    }));
+    showToast('↩️ 已撤回退貨申請，該筆訂單恢復正常狀態');
   };
 
   const handleSendBuyerSellerMsg = (ticketId, msg) => {
@@ -1266,6 +1423,20 @@ export default function App() {
       products: nextProducts,
       sellers: nextSellers,
       creditLogs: nextLogs,
+      orders: prevState.orders.map((o) =>
+        o.id === ticket.orderId
+          ? {
+              ...o,
+              shippingStatus: 'returned_refunded',
+              paymentStatus: '已核准退貨・完成全額退款',
+              payoutStatus: 'refunded_to_buyer',
+              settledAmount: 0,
+              heldEscrowAmount: 0,
+              refundedAmount: o.totalAmount,
+              settlementNote: '退貨結案・款項已全額退回買家',
+            }
+          : o
+      ),
       returns: prevState.returns.map((r) =>
         r.id === ticket.id
           ? { ...r, faultParty: 'seller', status: 'closed_approved', resolutionNote }
@@ -1278,7 +1449,7 @@ export default function App() {
     const ticket = state.returns.find((r) => r.id === ticketId);
     if (!ticket) return;
     setState((prev) => {
-      const updated = finalizeSellerFaultMetrics(prev, ticket, '賣家已同意退貨，聊天室關閉結案');
+      const updated = finalizeSellerFaultMetrics(prev, ticket, '賣家已同意退貨，款項退回買家並關閉聊天室');
       return {
         ...updated,
         notifications: [
@@ -1286,13 +1457,13 @@ export default function App() {
             targetRole: 'buyer',
             targetUserId: ticket.buyerId,
             title: `退貨已核准結案：${ticket.id}`,
-            message: `賣家已同意「${ticket.productName}」退貨並完成結案。`,
+            message: `賣家已同意「${ticket.productName}」退貨並完成全額退款。`,
           }),
           ...updated.notifications,
         ],
       };
     });
-    showToast('✅ 已同意退貨並關閉聊天室結案');
+    showToast('✅ 已同意退貨、完成買家退款並關閉聊天室');
   };
 
   const handleAdminArbitrate = (ticketId, outcome) => {
@@ -1301,7 +1472,7 @@ export default function App() {
 
     setState((prev) => {
       if (outcome === 'closed_approved') {
-        const updated = finalizeSellerFaultMetrics(prev, ticket, '平台仲裁：維持歸責賣家並核准退貨結案');
+        const updated = finalizeSellerFaultMetrics(prev, ticket, '平台仲裁：維持歸責賣家並核准退貨退款結案');
         return {
           ...updated,
           notifications: [
@@ -1309,25 +1480,47 @@ export default function App() {
               targetRole: 'seller',
               targetSellerId: ticket.sellerId,
               title: `仲裁結案（歸責賣家）：${ticket.id}`,
-              message: '平台裁決維持歸責賣家，已計入退貨率與 50 筆計數器歸零。',
+              message: '平台裁決維持歸責賣家，已計入退貨率、退款買家並將 50 筆計數器歸零。',
+            }),
+            pushNotification({
+              targetRole: 'buyer',
+              targetUserId: ticket.buyerId,
+              title: `退貨仲裁通過並完成退款：${ticket.id}`,
+              message: '平台已核准退貨申請，款項全額退回給您。',
             }),
             ...updated.notifications,
           ],
         };
       }
 
-      const note =
-        outcome === 'closed_buyer_fault'
-          ? '平台仲裁：改判歸責買家（保護賣家免扣分）'
-          : '平台仲裁：駁回退貨申請並結案';
+      const isBuyerFaultRefund = outcome === 'closed_buyer_fault';
+      const note = isBuyerFaultRefund
+        ? '平台仲裁：核准買家退貨但改判歸責買家（保護賣家免扣分）'
+        : '平台仲裁：駁回退貨申請並結案';
 
       return {
         ...prev,
+        orders: prev.orders.map((o) => {
+          if (o.id !== ticket.orderId) return o;
+          if (isBuyerFaultRefund) {
+            return {
+              ...o,
+              shippingStatus: 'returned_refunded',
+              paymentStatus: '已退貨結案（歸責買家）・完成退款',
+              payoutStatus: 'refunded_to_buyer',
+              settledAmount: 0,
+              heldEscrowAmount: 0,
+              refundedAmount: o.totalAmount,
+              settlementNote: '平台仲裁核准退貨（歸責買家）・款項退回買家',
+            };
+          }
+          return restoreOrderEscrowFields(o, '平台駁回退貨・恢復賣家正常託管結算');
+        }),
         returns: prev.returns.map((r) =>
           r.id === ticketId
             ? {
                 ...r,
-                faultParty: outcome === 'closed_buyer_fault' ? 'buyer' : r.faultParty,
+                faultParty: isBuyerFaultRefund ? 'buyer' : r.faultParty,
                 status: outcome,
                 resolutionNote: note,
               }
@@ -1350,7 +1543,7 @@ export default function App() {
         ],
       };
     });
-    showToast('✅ 仲裁完成並已關閉聊天室歸檔');
+    showToast('✅ 仲裁完成並已同步更新訂單狀態與關閉聊天室');
   };
 
   // Seller compliance & Admin management
@@ -1582,6 +1775,191 @@ export default function App() {
     showToast('🔴 已對違規賣家執行紅燈鎖定並隱藏所有商品');
   };
 
+  const handleUnbanSeller = (sellerId) => {
+    const seller = state.sellers.find((s) => s.id === sellerId);
+    if (!seller) return;
+
+    setState((prev) => {
+      const updatedLogs = prev.creditLogs.map((l) =>
+        l.sellerId === sellerId &&
+        (l.ruleCode === 'COUNTERFEIT_EMPTY_BOX' || l.ruleCode === 'YELLOW_APPEAL_FAILED')
+          ? { ...l, revokedByAdmin: true }
+          : l
+      );
+
+      const sProds = prev.products.filter((p) => p.sellerId === sellerId);
+      const sellerOpDed = buildProductOpinionReport(seller.sellerOpinions || []).deduction;
+      const maxOpinionDed = sProds.reduce((maxD, p) => {
+        const rep = buildProductOpinionReport(p.opinions || []);
+        return Math.max(maxD, rep.deduction);
+      }, sellerOpDed);
+
+      const cleanSeller = {
+        ...seller,
+        yellowAppealActive: false,
+        yellowAppealStatus: 'cleared_by_admin',
+        fastPayoutRevoked: false,
+      };
+      const projected = computeSellerCreditState(cleanSeller, updatedLogs, sProds, maxOpinionDed);
+      const neededBoost = projected.score < 60 ? 60 - projected.score : 0;
+
+      const nextLogs = [
+        ...updatedLogs,
+        {
+          id: `log-unban-${Date.now()}`,
+          sellerId,
+          ruleCode: 'ADMIN_UNBAN_RESTORE',
+          title:
+            neededBoost > 0
+              ? `管理員授權解封復權（分數回補至 60 分）`
+              : '管理員授權解封（撤銷紅燈／限制紀錄並恢復營業）',
+          delta: neededBoost,
+          evidence: '平台管理員核准解除停權封鎖，恢復前台商品展示與貨款結算資格',
+          timestamp: new Date().toISOString(),
+        },
+      ];
+
+      const openReturnOrderIds = new Set(
+        prev.returns
+          .filter(
+            (r) =>
+              !['closed_approved', 'closed_buyer_fault', 'closed_rejected', 'closed_withdrawn'].includes(
+                r.status
+              )
+          )
+          .map((r) => r.orderId)
+      );
+
+      const nextOrders = prev.orders.map((o) => {
+        if (o.sellerId !== sellerId || o.payoutStatus !== 'frozen_dispute') return o;
+        if (openReturnOrderIds.has(o.id)) return o;
+        const unbox = o.buyerUnboxingResult;
+        if (unbox && unbox.scanScore !== null && (!unbox.scanPassed || Number(unbox.scanScore) < 60)) {
+          return o;
+        }
+        return restoreOrderEscrowFields(o, '管理員解封賣家・恢復正常託管結算');
+      });
+
+      return {
+        ...prev,
+        sellers: prev.sellers.map((s) =>
+          s.id === sellerId
+            ? {
+                ...s,
+                yellowAppealActive: false,
+                yellowAppealStatus: 'cleared_by_admin',
+                fastPayoutRevoked: false,
+                adminUnbannedAt: new Date().toISOString(),
+              }
+            : s
+        ),
+        creditLogs: nextLogs,
+        orders: nextOrders,
+        notifications: [
+          pushNotification({
+            targetRole: 'seller',
+            targetSellerId: sellerId,
+            title: '🔓 管理員已解除封鎖・賣場恢復營業',
+            message: '您的紅燈停權／限制紀錄已由管理員撤銷並恢復前台展示與撥款資格。',
+          }),
+          ...prev.notifications,
+        ],
+      };
+    });
+    showToast(`🔓 已解除賣家「${seller.name}」的封鎖並恢復營業權限！`);
+  };
+
+  const handleToggleBanBuyer = (userId, shouldBan) => {
+    const targetUser = state.users.find((u) => u.id === userId);
+    if (!targetUser || targetUser.role === 'admin') return;
+
+    setState((prev) => ({
+      ...prev,
+      users: prev.users.map((u) =>
+        u.id === userId
+          ? {
+              ...u,
+              banned: Boolean(shouldBan),
+              freeReturnOverrideAllowed: shouldBan ? u.freeReturnOverrideAllowed : true,
+            }
+          : u
+      ),
+      simulatedFraudEvents: shouldBan
+        ? prev.simulatedFraudEvents
+        : (prev.simulatedFraudEvents || []).filter((ev) => ev.userId !== userId),
+      notifications: [
+        pushNotification({
+          targetRole: 'buyer',
+          targetUserId: userId,
+          title: shouldBan ? '🔒 帳號停權通知' : '🔓 管理員已解除帳號封鎖',
+          message: shouldBan
+            ? '您的帳號已由管理員暫時停權，請聯繫平台客服進行覆核。'
+            : '您的帳號與免運退貨資格已由管理員正式解封恢復！',
+        }),
+        ...prev.notifications,
+      ],
+    }));
+    showToast(
+      shouldBan
+        ? `🔒 已停權封鎖買家「${targetUser.name}」`
+        : `🔓 已解封買家「${targetUser.name}」並恢復登入與退貨資格`
+    );
+  };
+
+  const handleRestoreBuyerFreeReturn = (userId) => {
+    const targetUser = state.users.find((u) => u.id === userId);
+    if (!targetUser) return;
+    setState((prev) => ({
+      ...prev,
+      users: prev.users.map((u) =>
+        u.id === userId ? { ...u, freeReturnOverrideAllowed: true } : u
+      ),
+      notifications: [
+        pushNotification({
+          targetRole: 'buyer',
+          targetUserId: userId,
+          title: '🔓 已恢復平台免運退貨資格',
+          message: '管理員已核准解除您的免運退貨限制。',
+        }),
+        ...prev.notifications,
+      ],
+    }));
+    showToast(`🔓 已恢復買家「${targetUser.name}」的免運退貨資格`);
+  };
+
+  const handleUnbanGhostComment = (commentId) => {
+    const unbanOpinion = (op, context) => {
+      if (op.id !== commentId) return op;
+      const re = classifySingleOpinionLocal(op.rawText, op.rating, context);
+      return {
+        ...op,
+        ghostbanned: false,
+        accepted: Boolean(re.accepted),
+        polarity: re.polarity,
+        score: Number(re.score || 0),
+        rejectReason: re.rejectReason || '',
+        keywords: re.keywords || [],
+      };
+    };
+
+    setState((prev) => ({
+      ...prev,
+      products: prev.products.map((p) => ({
+        ...p,
+        opinions: (p.opinions || []).map((o) =>
+          unbanOpinion(o, { productName: p.name, categoryCode: p.categoryCode })
+        ),
+      })),
+      sellers: prev.sellers.map((s) => ({
+        ...s,
+        sellerOpinions: (s.sellerOpinions || []).map((o) =>
+          unbanOpinion(o, { sellerName: s.name, isSellerReview: true })
+        ),
+      })),
+    }));
+    showToast('🔓 已解除該則評論的 Ghostban 隔離並重算分數');
+  };
+
   const handleRunSettlement = async (advanceHours = 0) => {
     const backendRes = await runBackendSettlement({
       orders: state.orders,
@@ -1750,6 +2128,8 @@ export default function App() {
           viewerName={effectiveView === 'seller' ? activeSeller.name : currentUser.name}
           onSendBuyerSellerMsg={handleSendBuyerSellerMsg}
           onEscalateOrSendPlatformMsg={handleEscalateOrSendPlatformMsg}
+          onBuyerEscalate={handleBuyerEscalateReturn}
+          onBuyerWithdraw={handleWithdrawReturnTicket}
           onSellerApproveReturn={handleSellerApproveReturn}
           onAdminArbitrate={handleAdminArbitrate}
           onBack={() => setActiveReturnChatId(null)}
@@ -1783,6 +2163,7 @@ export default function App() {
           onOpenLightModal={(sid) => setLightModalSellerId(sid)}
           onOpenSellerReviews={(sid) => setReviewsModalSellerId(sid)}
           onConfirmReceipt={handleConfirmReceipt}
+          onCancelOrder={handleCancelOrderBeforeShipment}
           onSubmitTransferProof={handleSubmitTransferProof}
           onSaveBuyerUnboxing={handleSaveBuyerUnboxing}
           onCreateReturnTicket={handleCreateReturnTicket}
@@ -1838,6 +2219,7 @@ export default function App() {
         />
       ) : (
         <AdminCenter
+          users={state.users}
           sellers={state.sellers}
           products={state.products}
           sellerCreditMap={sellerCreditMap}
@@ -1852,6 +2234,10 @@ export default function App() {
           onConfirmBankTransfer={handleConfirmBankTransfer}
           onUpdateLegalStandards={handleUpdateLegalStandards}
           onTriggerCounterfeitRed={handleTriggerCounterfeitRed}
+          onUnbanSeller={handleUnbanSeller}
+          onToggleBanBuyer={handleToggleBanBuyer}
+          onRestoreBuyerFreeReturn={handleRestoreBuyerFreeReturn}
+          onUnbanGhostComment={handleUnbanGhostComment}
           onAdjudicateYellowAppeal={handleAdjudicateYellowAppeal}
           onRunSettlement={handleRunSettlement}
           onResetToCleanState={handleResetToCleanState}

@@ -99,12 +99,9 @@ export default function SellerCenter({
   );
   const yellowCountdown = getYellowCountdown(seller.yellowAppealDeadline);
 
-  const activeReturns = myReturns.filter(
-    (r) => !['closed_approved', 'closed_buyer_fault', 'closed_rejected'].includes(r.status)
-  );
-  const closedReturns = myReturns.filter((r) =>
-    ['closed_approved', 'closed_buyer_fault', 'closed_rejected'].includes(r.status)
-  );
+  const closedReturnStatuses = ['closed_approved', 'closed_buyer_fault', 'closed_rejected', 'closed_withdrawn'];
+  const activeReturns = myReturns.filter((r) => !closedReturnStatuses.includes(r.status));
+  const closedReturns = myReturns.filter((r) => closedReturnStatuses.includes(r.status));
 
   const termsPreview = useMemo(
     () => evaluateSellerTerms(termsDraft, termsDraft.freeSupplement, legalStandards),
@@ -924,6 +921,10 @@ export default function SellerCenter({
                       ? `🚚 運送中 (${order.carrier} ${order.trackingNumber})`
                       : order.shippingStatus === 'delivered'
                       ? `📬 物流已送達（24h 極速撥款計時中）`
+                      : order.shippingStatus === 'cancelled'
+                      ? '❌ 買家已取消・全額退款'
+                      : order.shippingStatus === 'returned_refunded'
+                      ? '💸 已核准退貨・完成退款結案'
                       : '✅ 買家已確認收貨'}
                   </span>
                 </div>
