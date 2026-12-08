@@ -2305,8 +2305,81 @@ export default function App() {
             showToast(`🧪 已建立同裝置 (${deviceFingerprint}) 4 帳號集團風險群聚，請測試洗評 Ghostban 與結帳攔截！`);
           }}
           onClearFraudRing={() => {
-            setState((prev) => ({ ...prev, simulatedFraudEvents: [] }));
-            showToast('🧹 已清除模擬風險群聚分群');
+            setState((prev) => ({
+              ...prev,
+              simulatedFraudEvents: [],
+              users: prev.users.map((u) => ({ ...u, deviceFingerprint: '' })),
+              orders: prev.orders.map((o) => ({ ...o, deviceFingerprint: '' })),
+              products: prev.products.map((p) => ({
+                ...p,
+                opinions: (p.opinions || []).map((o) => ({ ...o, deviceFingerprint: '' })),
+              })),
+              sellers: prev.sellers.map((s) => ({
+                ...s,
+                sellerOpinions: (s.sellerOpinions || []).map((o) => ({ ...o, deviceFingerprint: '' })),
+              })),
+            }));
+            showToast('🧹 已清除所有風險群聚分群與帳號裝置指紋綁定（含自創測試帳號）');
+          }}
+          onUnlinkAccountDevice={(userId) => {
+            setState((prev) => ({
+              ...prev,
+              simulatedFraudEvents: (prev.simulatedFraudEvents || []).filter(
+                (ev) => ev.userId !== userId
+              ),
+              users: prev.users.map((u) =>
+                u.id === userId ? { ...u, deviceFingerprint: '' } : u
+              ),
+              orders: prev.orders.map((o) =>
+                o.buyerId === userId ? { ...o, deviceFingerprint: '' } : o
+              ),
+              products: prev.products.map((p) => ({
+                ...p,
+                opinions: (p.opinions || []).map((o) =>
+                  o.authorId === userId ? { ...o, deviceFingerprint: '' } : o
+                ),
+              })),
+              sellers: prev.sellers.map((s) => ({
+                ...s,
+                sellerOpinions: (s.sellerOpinions || []).map((o) =>
+                  o.authorId === userId ? { ...o, deviceFingerprint: '' } : o
+                ),
+              })),
+            }));
+            showToast('🔓 已解除該帳號的裝置指紋連結與風險分群');
+          }}
+          onDeleteCustomAccount={(userId) => {
+            const builtInIds = ['user-buyer-demo', 'user-seller-demo', 'user-admin-demo'];
+            if (builtInIds.includes(userId) || userId === currentUser?.id) {
+              showToast('⚠️ 系統預設帳號或目前登入中的管理員不可刪除');
+              return;
+            }
+            const targetUser = state.users.find((u) => u.id === userId);
+            if (!targetUser) return;
+            const targetSellerId = targetUser.sellerId || '';
+            setState((prev) => ({
+              ...prev,
+              simulatedFraudEvents: (prev.simulatedFraudEvents || []).filter(
+                (ev) => ev.userId !== userId
+              ),
+              users: prev.users.filter((u) => u.id !== userId),
+              sellers: targetSellerId
+                ? prev.sellers.filter((s) => s.id !== targetSellerId)
+                : prev.sellers,
+              products: targetSellerId
+                ? prev.products.filter((p) => p.sellerId !== targetSellerId)
+                : prev.products,
+              creditLogs: targetSellerId
+                ? prev.creditLogs.filter((l) => l.sellerId !== targetSellerId)
+                : prev.creditLogs,
+              certSubmissions: targetSellerId
+                ? prev.certSubmissions.filter((c) => c.sellerId !== targetSellerId)
+                : prev.certSubmissions,
+              orders: prev.orders.map((o) =>
+                o.buyerId === userId ? { ...o, deviceFingerprint: '' } : o
+              ),
+            }));
+            showToast(`🗑️ 已徹底刪除自創帳號「${targetUser.name}」並清理相關測試資料`);
           }}
         />
       )}

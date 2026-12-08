@@ -51,6 +51,8 @@ export default function AdminCenter({
   onBatchCrawlAll,
   onSimulateFraudRing,
   onClearFraudRing,
+  onUnlinkAccountDevice,
+  onDeleteCustomAccount,
 }) {
   const [adminTab, setAdminTab] = useState('disputes'); // disputes | certs | bank | legal | crawler | system
   const [legalDraft, setLegalDraft] = useState(legalStandards);
@@ -673,6 +675,8 @@ export default function AdminCenter({
           onSimulateFraudRing={onSimulateFraudRing}
           onClearFraudRing={onClearFraudRing}
           onUnbanGhostComment={onUnbanGhostComment}
+          onUnlinkAccountDevice={onUnlinkAccountDevice}
+          onDeleteCustomAccount={onDeleteCustomAccount}
         />
       )}
 
