@@ -22,19 +22,23 @@ export default function SellerKycPanel({ seller, onCompleteKyc }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
 
-  useEffect(() => {
-    return () => {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-      }
-    };
-  }, []);
-
   const startFrontCamera = async () => {
     setCameraError('');
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError(
+        '目前瀏覽器不支援即時相機 API。依防偽規範，活體驗證強制使用鏡頭實拍（不支援從相簿上傳），請改用 HTTPS 瀏覽器並接上攝影機。'
+      );
+      setCameraActive(false);
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
       });
       streamRef.current = stream;
       if (videoRef.current) {
@@ -43,9 +47,24 @@ export default function SellerKycPanel({ seller, onCompleteKyc }) {
       }
       setCameraActive(true);
     } catch (err) {
-      setCameraError(`無法開啟前置鏡頭（${err.message || '未授權或桌機無鏡頭'}），可改用模擬活體自拍圖或接上鏡頭重試。`);
+      setCameraError(
+        `無法開啟前置鏡頭（${err.message || '未授權或無鏡頭'}）。依防偽規範，活體自拍強制透過鏡頭即時拍攝，不支援從相簿上傳照片，請允許瀏覽器權限後重試。`
+      );
+      setCameraActive(false);
     }
   };
+
+  useEffect(() => {
+    if (!seller.kycVerified && !liveSnapshot) {
+      startFrontCamera();
+    }
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+    };
+  }, [seller.kycVerified]);
 
   const captureLivenessFrame = () => {
     if (!videoRef.current || !cameraActive) return;
@@ -231,13 +250,13 @@ export default function SellerKycPanel({ seller, onCompleteKyc }) {
               </div>
             )}
             <div className="flex flex-wrap gap-2">
-              {!cameraActive && (
+              {!cameraActive && !liveSnapshot && (
                 <button
                   type="button"
                   onClick={startFrontCamera}
                   className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-600 text-slate-950 font-bold inline-flex items-center gap-1.5"
                 >
-                  <Camera className="w-4 h-4" /> 開啟前置鏡頭
+                  <Camera className="w-4 h-4" /> 開啟／重新開啟前置鏡頭
                 </button>
               )}
               {cameraActive && (
@@ -249,22 +268,18 @@ export default function SellerKycPanel({ seller, onCompleteKyc }) {
                   ✅ 確認完成轉頭/讀數並擷取活體影像
                 </button>
               )}
-              {cameraError && (
-                <label className="px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-semibold cursor-pointer">
-                  改用上傳自拍驗證照
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const up = await uploadMediaFile(e.target.files?.[0]);
-                      if (up?.url) {
-                        setLiveSnapshot(up.url);
-                        setLivenessActionDone(true);
-                      }
-                    }}
-                  />
-                </label>
+              {liveSnapshot && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLiveSnapshot(null);
+                    setLivenessActionDone(false);
+                    startFrontCamera();
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-semibold"
+                >
+                  🔄 重新開啟鏡頭重拍
+                </button>
               )}
             </div>
             {livenessActionDone && (
