@@ -418,7 +418,7 @@ export default function App() {
 
     if (role === 'seller') {
       const sid = `seller-${Date.now()}`;
-      const isKycOk = Boolean(kycDocs && taxId);
+      const isKycOk = Boolean(kycDocs && kycDocs.idCardDocUrl && kycDocs.liveSnapshot);
       const newSeller = {
         id: sid,
         name,

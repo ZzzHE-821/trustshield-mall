@@ -44,12 +44,12 @@ export default function AuthScreen({ onLogin, onRegister }) {
         return;
       }
       if (role === 'seller') {
-        if (!/^\d{8}$/.test(taxId.trim())) {
-          setError('賣家註冊必須填寫正確 8 碼統一編號（供日後源頭憑證交叉比對）');
+        if (taxId.trim() && !/^\d{8}$/.test(taxId.trim())) {
+          setError('若有填寫公司統一編號，請輸入正確 8 碼數字（個人賣家可留空）');
           return;
         }
-        if (!bizDoc || !idCardDoc || !livenessSelfie) {
-          setError('依第一階段 KYC 規定：賣家註冊需上傳營業登記證明、負責人身分證件及活體自拍驗證照才建立帳號檔案');
+        if (!idCardDoc || !livenessSelfie) {
+          setError('依第一階段 KYC 規定：賣家註冊需上傳身分證件及活體自拍驗證照才建立帳號檔案（營業登記證明與統編為選填）');
           return;
         }
       }
@@ -171,21 +171,21 @@ export default function AuthScreen({ onLogin, onRegister }) {
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      公司統一編號 * (8 碼)
+                      公司統一編號（選填・公司行號請填 8 碼）
                     </label>
                     <input
                       type="text"
                       maxLength={8}
                       value={taxId}
                       onChange={(e) => setTaxId(e.target.value)}
-                      placeholder="例如：24581920"
+                      placeholder="個人賣家可留空；公司請填 8 碼如 24581920"
                       className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white font-mono"
                     />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <label className="flex items-center gap-1 px-2.5 py-2 border border-slate-300 rounded-lg bg-white cursor-pointer hover:bg-slate-50">
                       <Upload className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                      <span className="truncate">{bizDoc ? `✅ ${bizDoc.name}` : '營業登記證明 *'}</span>
+                      <span className="truncate">{bizDoc ? `✅ ${bizDoc.name}` : '營業登記證 (選填)'}</span>
                       <input
                         type="file"
                         accept="image/*"
@@ -195,7 +195,7 @@ export default function AuthScreen({ onLogin, onRegister }) {
                     </label>
                     <label className="flex items-center gap-1 px-2.5 py-2 border border-slate-300 rounded-lg bg-white cursor-pointer hover:bg-slate-50">
                       <Upload className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                      <span className="truncate">{idCardDoc ? `✅ ${idCardDoc.name}` : '負責人身分證 *'}</span>
+                      <span className="truncate">{idCardDoc ? `✅ ${idCardDoc.name}` : '身分證件 *'}</span>
                       <input
                         type="file"
                         accept="image/*"

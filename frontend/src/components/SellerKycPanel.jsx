@@ -77,12 +77,12 @@ export default function SellerKycPanel({ seller, onCompleteKyc }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!/^\d{8}$/.test(taxId.trim())) {
-      alert('請輸入正確的 8 碼統一編號（供日後 BSMI/SGS 源頭憑證防冒用比對）');
+    if (taxId.trim() && !/^\d{8}$/.test(taxId.trim())) {
+      alert('若有填寫公司統一編號，請輸入正確的 8 碼數字（個人賣家可留空）');
       return;
     }
-    if (!bizDoc || !idCardDoc) {
-      alert('請上傳營業登記證明與負責人身分證件');
+    if (!idCardDoc) {
+      alert('請上傳身分證件（營業登記證明為選填）');
       return;
     }
     if (!liveSnapshot) {
@@ -91,7 +91,7 @@ export default function SellerKycPanel({ seller, onCompleteKyc }) {
     }
     onCompleteKyc(seller.id, {
       taxId: taxId.trim(),
-      bizDocUrl: bizDoc.url,
+      bizDocUrl: bizDoc?.url || '',
       idCardDocUrl: idCardDoc.url,
       liveSnapshot,
       challengeCode,
@@ -107,7 +107,7 @@ export default function SellerKycPanel({ seller, onCompleteKyc }) {
           <div>
             <div className="font-bold text-sm">✅ 雙重 eKYC 與活體辨識驗證已通過</div>
             <div className="text-emerald-700 mt-0.5">
-              統一編號：{seller.taxId} ・ 活體隨機驗證碼：{seller.kycData?.challengeCode} ・ 已解鎖商品上架權限
+              統一編號：{seller.taxId || '個人賣家（未登記統編）'} ・ 活體隨機驗證碼：{seller.kycData?.challengeCode} ・ 已解鎖商品上架權限
             </div>
           </div>
         </div>
@@ -135,7 +135,7 @@ export default function SellerKycPanel({ seller, onCompleteKyc }) {
               第一階段：雙重 KYC 與前置鏡頭活體辨識驗證（未驗證前鎖定商品上架）
             </h3>
             <p className="text-slate-500">
-              請上傳營業登記、負責人身分證件、填入 8 碼統編並開啟前置鏡頭讀出隨機 4 位數完成活體採樣
+              請上傳身分證件並開啟前置鏡頭讀出隨機 4 位數完成活體採樣（公司統編與營業登記證明為選填，非企業賣家可免附）
             </p>
           </div>
         </div>
@@ -146,23 +146,22 @@ export default function SellerKycPanel({ seller, onCompleteKyc }) {
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
-          <label className="block font-semibold text-slate-700 mb-1">公司統一編號 (8 碼)</label>
+          <label className="block font-semibold text-slate-700 mb-1">公司統一編號（選填，8 碼）</label>
           <input
             type="text"
             maxLength={8}
             value={taxId}
             onChange={(e) => setTaxId(e.target.value)}
-            placeholder="例如：24581920"
+            placeholder="個人賣家可留空；例如 24581920"
             className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-            required
           />
         </div>
 
         <div>
-          <label className="block font-semibold text-slate-700 mb-1">營業登記證明文件</label>
+          <label className="block font-semibold text-slate-700 mb-1">營業登記證明文件（選填）</label>
           <label className="flex items-center gap-1.5 px-3 py-2 border border-slate-300 rounded-lg cursor-pointer hover:bg-slate-50">
             <Upload className="w-4 h-4 text-sky-600" />
-            <span className="truncate">{bizDoc ? `✅ ${bizDoc.name}` : '點擊上傳營業登記'}</span>
+            <span className="truncate">{bizDoc ? `✅ ${bizDoc.name}` : '點擊上傳營業登記（選填）'}</span>
             <input
               type="file"
               accept="image/*"
@@ -173,7 +172,7 @@ export default function SellerKycPanel({ seller, onCompleteKyc }) {
         </div>
 
         <div>
-          <label className="block font-semibold text-slate-700 mb-1">負責人身分證件</label>
+          <label className="block font-semibold text-slate-700 mb-1">身分證件 *</label>
           <label className="flex items-center gap-1.5 px-3 py-2 border border-slate-300 rounded-lg cursor-pointer hover:bg-slate-50">
             <Upload className="w-4 h-4 text-sky-600" />
             <span className="truncate">{idCardDoc ? `✅ ${idCardDoc.name}` : '點擊上傳身分證件'}</span>
