@@ -47,7 +47,7 @@ import SellerCenter from './components/SellerCenter.jsx';
 import AdminCenter from './components/AdminCenter.jsx';
 import SellerReviewsModal from './components/SellerReviewsModal.jsx';
 
-const STORAGE_KEY = 'trustshield_mall_state_v15';
+const STORAGE_KEY = 'trustshield_mall_state_v16';
 
 const SEARCH_URL_REGEX = /(\/search\?|googlesearch\.php|bing\.com\/search|google\.com\/search)/i;
 const NON_REVIEW_TITLE_REGEX = /\[(購機|問題|情報|新聞|販售|徵求|交易|公告|問卦|爆卦|請益|挑選|閒聊|求救|發問|徵|買賣)\]/;
@@ -154,6 +154,17 @@ function loadInitialState() {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.products)) {
         return sanitizePersistedState(parsed);
+      }
+    } else {
+      // Fresh reset: purge legacy browser storage keys and active session
+      for (const oldKey of [
+        'trustshield_mall_state_v12',
+        'trustshield_mall_state_v13',
+        'trustshield_mall_state_v14',
+        'trustshield_mall_state_v15',
+        'trustshield_uid',
+      ]) {
+        localStorage.removeItem(oldKey);
       }
     }
   } catch {
