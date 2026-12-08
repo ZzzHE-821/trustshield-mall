@@ -121,9 +121,7 @@ function sanitizePersistedState(rawState) {
             disableAutoCrawl: isNewUserProduct,
             opinions: Array.isArray(p.opinions)
               ? p.opinions
-                  .filter((o) =>
-                    isNewUserProduct ? o?.platform === '站內評論' : isValidPersistedOpinion(o)
-                  )
+                  .filter(isValidPersistedOpinion)
                   .map((o) =>
                     reevaluateUserSiteOpinion(o, { productName: p.name, categoryCode: p.categoryCode })
                   )
